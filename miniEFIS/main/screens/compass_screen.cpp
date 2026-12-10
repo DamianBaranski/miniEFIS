@@ -5,7 +5,7 @@
 #include "fast_draw.h"
 #include "magnetometer.h"
 
-#include "mag_qmc5883.h"
+#include "mag.h"
 
 #include <math.h>
 #include <stdio.h>

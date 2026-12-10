@@ -13,7 +13,7 @@
 #include "sensor_readings.h"
 #include "wifi_debug.h"
 
-#include "mag_qmc5883.h"
+#include "mag.h"
 
 #include <math.h>
 #include <stdio.h>

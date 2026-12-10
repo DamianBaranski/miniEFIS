@@ -6,7 +6,7 @@
 #include "web_log.h"
 
 #include "baro_bmp280.h"
-#include "mag_qmc5883.h"
+#include "mag.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"

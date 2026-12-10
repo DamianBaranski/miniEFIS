@@ -1,7 +1,7 @@
 #pragma once
 
 #include "mag_calibration.h"
-#include "mag_qmc5883.h"
+#include "mag.h"
 
 /*
  * The magnetometer as the instrument uses it: its calibration, and the

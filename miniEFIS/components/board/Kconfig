@@ -1,0 +1,23 @@
+menu "Magnetometer"
+
+    choice MAG_CHIP
+        prompt "Magnetometer part"
+        default MAG_QMC5883
+        help
+            Which magnetometer the firmware drives. Only one driver is
+            built; a part not fitted is not an error, the unit just has no
+            heading from it.
+
+            A calibration belongs to the part it was made with: after
+            changing this, swing the compass again, and check the axes
+            under "Compass" (tools/check_mag_axes.py).
+
+        config MAG_QMC5883
+            bool "QMC5883 (L at 0x0D or P at 0x2C, detected)"
+
+        config MAG_MMC5983MA
+            bool "MMC5983MA (0x30)"
+
+    endchoice
+
+endmenu

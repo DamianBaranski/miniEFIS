@@ -38,4 +38,34 @@ menu "Compass"
             couple of degrees of heading at 20 degrees of bank, nothing
             level.
 
+    config MAG_AXIS_X
+        int "Magnetometer axis along the IMU's x (1=x 2=y 3=z, negative reversed)"
+        range -3 3
+        default -1 if MAG_MMC5983MA
+        default -2
+        help
+            How the magnetometer sits against the IMU: which of its axes,
+            and which way, points along the IMU's x. Say 2 for +mag y, -2
+            for -mag y. With MAG_AXIS_Y and MAG_AXIS_Z it must use each
+            axis once.
+
+            tools/check_mag_axes.py measures it: turn the unit about every
+            axis while it records, and it prints the best fit as
+            "imu x = -mag y, imu y = -mag x, imu z = -mag z" - here -2, -1,
+            -3, the QMC5883 on the board this was written for. The
+            MMC5983MA defaults, -1 2 3, are that unit with an MMC5983MA
+            breakout fitted. Measure it again for any other part or board.
+
+    config MAG_AXIS_Y
+        int "Magnetometer axis along the IMU's y"
+        range -3 3
+        default 2 if MAG_MMC5983MA
+        default -1
+
+    config MAG_AXIS_Z
+        int "Magnetometer axis along the IMU's z"
+        range -3 3
+        default 3 if MAG_MMC5983MA
+        default -3
+
 endmenu

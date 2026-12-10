@@ -7,7 +7,7 @@
 #include "esp_err.h"
 #include "imu_qmi8658.h"
 #include "lvgl_port.h"
-#include "mag_qmc5883.h"
+#include "mag.h"
 #include "tca9554.h"
 #include "touch_cst820.h"
 

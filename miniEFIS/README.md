@@ -164,7 +164,8 @@ other.
 | What the display shows during an update | `main/screens/update_screen.cpp` |
 | Text sizes on every screen | `main/fonts.h` (and the fonts enabled in `sdkconfig.defaults`) |
 | How much log the web page keeps | `WEB_LOG_SIZE`, `main/web_log.cpp` |
-| Magnetometer / ADC settings | `components/board/mag_qmc5883.cpp`, `adc_ads1115.cpp` |
+| Magnetometer part and axes | `make menuconfig`, "Magnetometer" and "Compass" |
+| Magnetometer / ADC settings | `components/board/mag_qmc5883.cpp`, `mag_mmc5983.cpp`, `adc_ads1115.cpp` |
 | Pitch number font and spacing | `PITCH_LABEL_FONT`, `PITCH_LABEL_GAP` in `main/screens/horizon_screen.cpp` |
 | Roll arc size | `ROLL_SCALE_RADIUS_FRACTION` in `main/screens/horizon_screen.cpp` |
 
@@ -407,9 +408,18 @@ mounting alignment keep their own records (`main/magnetometer.cpp`,
 Both are probed at start-up and, like the barometer, a missing part is
 not an error:
 
-* **QMC5883** magnetometer. The L variant (0x0D) and the P variant
-  (0x2C) have different register maps; both are supported, and the boot
-  log says which answered. Run at 50 Hz, range 8 G.
+* **Magnetometer**, one part chosen at build time (`make menuconfig`,
+  "Magnetometer"):
+  * **QMC5883** (default). The L variant (0x0D) and the P variant (0x2C)
+    have different register maps; both are supported, and the boot log
+    says which answered.
+  * **MMC5983MA** at 0x30, 18 bit, with a SET pulse every 2 s.
+
+  Either runs at 50 Hz, range 8 G. How the part's axes sit against the
+  IMU's is set under "Compass" (`CONFIG_MAG_AXIS_X/Y/Z`); the defaults
+  are the QMC5883 on the original board, so for another part or board
+  measure them with `tools/check_mag_axes.py`. After changing either,
+  swing the compass again.
 * **ADS1115** ADC at 0x48-0x4B, four single-ended channels, +-4.096 V
   range, 128 SPS.
 

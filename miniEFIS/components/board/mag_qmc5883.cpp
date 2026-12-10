@@ -1,4 +1,4 @@
-#include "mag_qmc5883.h"
+#include "mag.h"
 #include "board_i2c.h"
 
 #include "esp_log.h"

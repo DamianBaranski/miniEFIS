@@ -3,7 +3,7 @@
 #include "adc_ads1115.h"
 #include "esp_err.h"
 #include "imu_qmi8658.h"
-#include "mag_qmc5883.h"
+#include "mag.h"
 #include <stdbool.h>
 #include <stdint.h>
 
