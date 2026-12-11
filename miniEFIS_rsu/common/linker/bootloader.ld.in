@@ -1,0 +1,9 @@
+/* Bootloader: the first @BOOTLOADER_SIZE_KB@ KB of flash. The first 16 bytes of
+   RAM are left out: they hold the boot request the application leaves
+   for the bootloader across a reset (boot_request.h). */
+MEMORY
+{
+    FLASH (rx)  : ORIGIN = 0x08000000, LENGTH = @BOOTLOADER_SIZE_KB@K
+    RAM   (rwx) : ORIGIN = 0x20000010, LENGTH = 20K - 16
+}
+INCLUDE sections.ld

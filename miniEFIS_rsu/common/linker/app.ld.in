@@ -1,0 +1,8 @@
+/* Application: flash after the bootloader. The image header sits at
+   offset 0x100, right after the vector table (image.h). */
+MEMORY
+{
+    FLASH (rx)  : ORIGIN = @APP_BASE@, LENGTH = @APP_SIZE_KB@K
+    RAM   (rwx) : ORIGIN = 0x20000010, LENGTH = 20K - 16
+}
+INCLUDE sections.ld
