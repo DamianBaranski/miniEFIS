@@ -25,6 +25,8 @@ W jednym samolocie może pracować kilka MiniEFIS korzystających z tych samych 
 - **Skala przechylenia:** łuk u góry ekranu.
 - **Liczby:** aktualne przechylenie i pochylenie.
 - **Panel z prawej strony:** wysokość i prędkość pionowa.
+- **Panel z lewej strony:** prędkość przyrządowa (IAS) i rzeczywista (TAS) z modułu RSU, w węzłach albo km/h. Bez modułu RSU panelu nie ma; gdy prędkość zniknie w trakcie lotu, zamiast liczb pojawiają się bursztynowe kreski.
+- Z modułem RSU horyzont trzyma przechylenie także w długim, łagodnym zakręcie: znając prędkość, przyrząd odejmuje przyspieszenie zakrętu od wskazań akcelerometru.
 - **Stan przyrządu** na dole ekranu:
   - **AHRS** (biały): wszystko w porządku,
   - **GYRO ONLY** (bursztynowy): ograniczona dokładność,
@@ -108,6 +110,7 @@ Ustawienia to lista działów. Każdy otwiera się na osobnej stronie z przycisk
   - Osobno: liczba cylindrów i czy silnik jest chłodzony cieczą.
   - Silnik własny można zacząć od kopii jednego z gotowych typów.
 - **Mounting:** „Set level” – korekta, gdy urządzenie jest zamontowane krzywo w tablicy. Wykonuje się ją przy wypoziomowanym, nieruchomym samolocie.
+- **Airspeed:** odczyt prędkości z modułu RSU i **Zero airspeed** – zerowanie wskazania. Wykonuje się je na ziemi, przy wyłączonym silniku, z osłoniętą rurką Pitota albo bez wiatru; trwa dwie sekundy.
 - **Wi-Fi:** włącza dostęp do urządzenia z telefonu lub komputera.
 - **Compass:** odczyt magnetometru na żywo i kalibracja kompasu, która prowadzi krok po kroku przez obracanie samolotu.
 

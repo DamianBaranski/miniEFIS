@@ -1,4 +1,5 @@
 #include "diagnostics.h"
+#include "airspeed.h"
 #include "altitude_widget.h"
 #include "horizon_screen.h"
 #include "magnetometer.h"
@@ -42,7 +43,7 @@ static const char *const TEL_COLUMNS =
     "t_ms,roll_deg,pitch_deg,hdg_deg,status,accel_trust,tilt_sd_deg,"
     "hdg_sd_deg,p_dps,q_dps,r_dps,bias_x_dps,bias_y_dps,bias_z_dps,"
     "ax_g,ay_g,az_g,turn_dps,slip_deg,alt_m,vs_ms,alt_sd_m,vs_sd_ms,"
-    "vbias_ms2,p_pa,t_c,mf_ut,mr_ut,md_ut,b_ut";
+    "vbias_ms2,p_pa,t_c,mf_ut,mr_ut,md_ut,b_ut,ias_ms,tas_ms";
 
 static const char *const SYS_COLUMNS =
     "t_ms,fps,panel_hz,draw_ms,bg_ms,symbols_ms,widget_ms,switch_ms,"
@@ -242,6 +243,10 @@ static void send_telemetry(void)
     n += put(line, n, size, ",%.1f",
              sqrtf(mag.x * mag.x + mag.y * mag.y + mag.z * mag.z),
              r.mag_valid && calibrated);
+
+    const AirDataSample air = airspeed_sample();
+    n += put(line, n, size, ",%.2f", air.indicated_ms, air.valid);
+    n += put(line, n, size, ",%.2f", air.true_ms, air.valid);
 
     emit(line, n, size);
 }

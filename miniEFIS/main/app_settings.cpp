@@ -5,6 +5,7 @@
 #include "lvgl.h"
 #include "nvs.h"
 
+#include <math.h>
 #include <stddef.h>
 #include <string.h>
 
@@ -35,6 +36,8 @@ struct Stored
     uint8_t reserved;       /* was a cylinder count: now the engine type's */
     uint8_t engine_flags;
     uint16_t engine_items;  /* added later: older blobs end before it */
+    uint16_t reserved2;
+    float pitot_zero_pa;    /* added later: older blobs end before it */
 };
 
 /*
@@ -44,6 +47,9 @@ struct Stored
  */
 static const size_t STORED_SIZE_V1 = offsetof(Stored, qnh_pa) + sizeof(float);
 static const size_t STORED_SIZE_V2 = offsetof(Stored, engine_items);
+/* The blob before the pitot zero: its size then, padding included. */
+static const size_t STORED_SIZE_V3 = offsetof(Stored, pitot_zero_pa);
+static_assert(STORED_SIZE_V3 == 20, "older blobs are 20 bytes");
 
 static app_settings_t s_settings = {
     0,                              /* the horizon */
@@ -54,7 +60,8 @@ static app_settings_t s_settings = {
     0,
     0,                              /* Rotax 912 */
     0,                              /* its items */
-    0                               /* everything shown */
+    0,                              /* everything shown */
+    0.0f                            /* no pitot zero measured */
 };
 
 static lv_timer_t *s_save_timer = NULL;
@@ -77,6 +84,7 @@ static void save_now(lv_timer_t *timer)
     stored.engine_type = s_settings.engine_type;
     stored.engine_flags = s_settings.engine_flags;
     stored.engine_items = s_settings.engine_items;
+    stored.pitot_zero_pa = s_settings.pitot_zero_pa;
 
     nvs_handle_t handle;
     esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &handle);
@@ -127,7 +135,7 @@ void app_settings_init(void)
 
     if(err != ESP_OK ||
        (length != sizeof(stored) && length != STORED_SIZE_V1 &&
-        length != STORED_SIZE_V2) ||
+        length != STORED_SIZE_V2 && length != STORED_SIZE_V3) ||
        stored.version != STORED_VERSION)
     {
         ESP_LOGW(TAG, "saved settings unreadable, using defaults");
@@ -142,6 +150,10 @@ void app_settings_init(void)
     s_settings.engine_type = stored.engine_type;
     s_settings.engine_flags = stored.engine_flags;
     s_settings.engine_items = stored.engine_items;
+
+    /* The same window airspeed.cpp accepts. */
+    if(fabsf(stored.pitot_zero_pa) <= 300.0f)
+        s_settings.pitot_zero_pa = stored.pitot_zero_pa;
 
     if(stored.brightness >= BRIGHTNESS_MIN && stored.brightness <= 100)
         s_settings.brightness = stored.brightness;
@@ -247,5 +259,14 @@ void app_settings_set_engine_flags(uint8_t flags)
         return;
 
     s_settings.engine_flags = flags;
+    save_later();
+}
+
+void app_settings_set_pitot_zero(float pascals)
+{
+    if(pascals == s_settings.pitot_zero_pa)
+        return;
+
+    s_settings.pitot_zero_pa = pascals;
     save_later();
 }

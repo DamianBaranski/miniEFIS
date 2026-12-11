@@ -32,6 +32,7 @@ typedef struct {
     uint8_t engine_type;    /* engine_type_t, engine_limits.h */
     uint16_t engine_items;  /* bit per engine_item_t shown; 0: the type's */
     uint8_t engine_flags;   /* ENGINE_HIDE_* */
+    float pitot_zero_pa;    /* what the pitot reads with no airflow (airspeed.h) */
 } app_settings_t;
 
 /* Load, or fall back to defaults. Call once nvs_flash_init() has run. */
@@ -48,3 +49,4 @@ void app_settings_set_hidden_screens(uint8_t mask);
 void app_settings_set_engine_type(uint8_t type);
 void app_settings_set_engine_items(uint16_t items);
 void app_settings_set_engine_flags(uint8_t flags);
+void app_settings_set_pitot_zero(float pascals);

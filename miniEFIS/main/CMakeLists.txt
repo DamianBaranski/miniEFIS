@@ -2,6 +2,7 @@ idf_component_register(
     SRCS
         "main.cpp"
         "node_update.cpp"
+        "airspeed.cpp"
         "alignment.cpp"
         "app_settings.cpp"
         "can_bus.cpp"
@@ -27,6 +28,7 @@ idf_component_register(
         "screens/settings_screen.cpp"
         "screens/update_screen.cpp"
 
+        "widgets/airspeed_widget.cpp"
         "widgets/altitude_widget.cpp"
     INCLUDE_DIRS "." "screens" "widgets"
     REQUIRES

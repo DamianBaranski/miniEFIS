@@ -122,7 +122,7 @@ main/                 start-up, navigation (what every screen reads), sensors,
                       settings, Wi-Fi, logging, fast drawing
 main/screens/         one file pair per screen, the menu that switches them
                       (screen_manager), and the update screen
-main/widgets/         pieces drawn on a screen: the altitude panel
+main/widgets/         pieces drawn on a screen: the altitude and airspeed panels
 tools/                PC side: live sensor plot from the serial stream, GPS
                       and engine interface unit emulators for the CAN bus
 test/                 host build of components/ahrs plus its tests
@@ -222,8 +222,9 @@ show the same instant.
   vertical only, so a disturbed field can never tilt the horizon.
   Readings the covariance calls implausible fail a chi-square gate and
   are ignored; turning flight - a centripetal acceleration the
-  accelerometer cannot tell from gravity - is detected from the rates
-  and flown on the gyro; the gyro bias is learned only in steady
+  accelerometer cannot tell from gravity - is subtracted when the RSU
+  measures the airspeed (`setAirspeed()`), and without it detected from
+  the rates and flown on the gyro; the gyro bias is learned only in steady
   conditions; and an estimate that is clearly wrong (a gyro upset, a
   lasting change of field) opens its own covariance to be corrected.
   Its uncertainty grows with rotation (`gyro_scale_noise`): after a turn,
@@ -232,6 +233,13 @@ show the same instant.
   instead of holding the gyro's answer and moving seconds later.
 * **Turn rate and slip** - `TurnCoordinator`, from the filter's bias
   corrected rates and attitude.
+* **Airspeed** - `AirData` (`components/ahrs/include/air_data.h`): IAS
+  from the RSU's pitot-static differential pressure, less the zero
+  offset measured on the ground; TAS from the same at this unit's static
+  pressure and the OAT, or the standard atmosphere's temperature with no
+  probe. Compressible flow, host-tested against standard atmosphere
+  values. `main/airspeed.cpp` runs it in the IMU task and hands TAS to the
+  attitude filter.
 * **Altitude and vertical speed** - `VerticalChannel`, a three state
   Kalman filter (altitude, vertical speed, accelerometer bias) driven by
   the vertical acceleration the attitude gives and corrected by the
@@ -383,6 +391,11 @@ crashed while building the menu. The start-up log prints the figure.
     NVS (`main/engine_limits.cpp`); the RPM dial's ticks follow its top
     RPM.
   * **Mounting** - Set level.
+  * **Airspeed** - the RSU's live reading, and **Zero airspeed**: on the
+    ground, engine off, the pitot covered or out of the wind, two
+    seconds of readings are averaged and taken as the pitot's zero from
+    then on (kept in the settings). Refused if the reading moves more
+    than 20 Pa or comes to more than 300 Pa - wind, not an offset.
   * **Wi-Fi** - the web page over Wi-Fi.
   * **Compass** - the magnetometer's live reading and its calibration.
     While this page is open the raw `$DIAG` stream runs too.
@@ -881,17 +894,24 @@ it can only recognise the ones that look like acceleration:
 | 0.1 g, 10 s | 5.9 deg - half of it after 1.7 s | 5.7 deg |
 | 0.05 g, 30 s | 3.1 deg | 2.9 deg |
 
-The accelerometer is used all the time, moving or not: the filter
-assumes no airspeed (`accel_turn_speed_ms = 0`), right for a unit in the
-hand, where turning it makes no acceleration worth the name. In an
-aircraft a turn does: at speed V and turn rate w the aircraft is pushed
-towards the centre at V w, and in a coordinated turn the accelerometer
+In an aircraft a turn pushes the aircraft towards the centre at V w,
+speed times turn rate, and in a coordinated turn the accelerometer
 reads "level" while it is banked - by 8 degrees in a standard rate turn
-at 100 km/h, 17 at 200. With speed 0 the filter cannot tell, and a
-sustained turn leans the horizon towards level at the rate the gravity
-update corrects. Setting `accel_turn_speed_ms` to the aircraft's speed
-makes the filter fly turns faster than about 0.6 deg/s on the gyro
-instead (the flight tests run that way); a measured airspeed would let
-it subtract the push outright.
+at 100 km/h, 17 at 200.
+
+**With the RSU** the filter knows V and subtracts the push: w x V added
+back to the reading leaves gravity, and the accelerometer goes on
+correcting the attitude through the turn
+(`AttitudeConfig::airspeed_residual`). In the host tests a minute at
+30 degrees of bank stays within 0.1 degree, two minutes at 10 within
+0.13, and with the airspeed reading 10 % high within 2.4.
+
+**Without it** the filter assumes no airspeed (`accel_turn_speed_ms =
+0`), right for a unit in the hand, where turning it makes no
+acceleration worth the name. Steep turns still read far enough over 1 g
+to be rejected, but a gentle one does not: two minutes at 10 degrees of
+bank lean the horizon all the way to level. Setting
+`accel_turn_speed_ms` to the aircraft's speed makes the filter fly turns
+faster than about 0.6 deg/s on the gyro instead.
 For flight use, feed the same data into an AHRS with air data or GPS
 aiding.

@@ -603,6 +603,110 @@ static void test_coordinated_turn(void)
 }
 
 /*
+ * The same turn flown with the airspeed measured (setAirspeed): the
+ * turn's acceleration is subtracted rather than bounded, so the
+ * accelerometer stays in use and holds the bank - and the assumed speed
+ * is not needed. Also with the airspeed 10 % wrong, and, for contrast,
+ * with neither: the horizon then leans towards level.
+ */
+static float fly_turn(float measured_tas_ms, bool *fused_throughout, float bank = 30.0f,
+                      float seconds = 60.0f)
+{
+    s_roll = s_pitch = s_yaw = 0.0f;
+    s_bias_x = s_bias_y = s_bias_z = 0.0f;
+    s_rng = 4242u;
+
+    AttitudeFilter filter;      /* defaults: no assumed speed */
+    hold(filter, 2.0f, false);
+
+    const float tas = 50.0f;
+    const float yaw_rate = tanf(bank * DEG) * 9.80665f / tas / DEG;
+    const int roll_steps = 300;
+
+    for(int i = 0; i < roll_steps; i++)
+    {
+        s_roll += bank / roll_steps;
+        filter.setAirspeed(measured_tas_ms);
+        step(filter, bank / roll_steps / DT, 0.0f, 0.0f, false);
+    }
+
+    float worst = 0.0f;
+    int gyro_only = 0;
+
+    const int samples = (int)(seconds / DT);
+
+    for(int i = 0; i < samples; i++)
+    {
+        s_yaw += yaw_rate * DT;
+
+        const float sr = sinf(s_roll * DEG), cr = cosf(s_roll * DEG);
+        const AttitudeVec3 accel = vec(noise(0.005f), noise(0.005f),
+                                       1.0f / cr + noise(0.005f));
+        const AttitudeVec3 gyro = vec(noise(0.3f),
+                                      yaw_rate * sr + noise(0.3f),
+                                      yaw_rate * cr + noise(0.3f));
+
+        filter.setAirspeed(measured_tas_ms);
+        filter.updateWithDt(accel, gyro, 0, DT);
+
+        worst = fmaxf(worst, fabsf(filter.roll() - bank));
+        if(filter.status() != AttitudeStatus::Fused)
+            gyro_only++;
+    }
+
+    *fused_throughout = gyro_only < samples / 100;     /* under 1 % */
+
+    /* Roll out: level again. */
+    for(int i = 0; i < roll_steps; i++)
+    {
+        s_roll -= bank / roll_steps;
+        filter.setAirspeed(measured_tas_ms);
+        step(filter, -bank / roll_steps / DT, 0.0f, 0.0f, false);
+    }
+
+    hold(filter, 3.0f, false);
+    check_near(filter.roll(), 0.0f, 0.5f, "rolled out: level again");
+
+    return worst;
+}
+
+static void test_coordinated_turn_with_airspeed(void)
+{
+    printf("\nsustained coordinated turn, airspeed measured\n");
+
+    bool fused = false;
+    float worst = fly_turn(50.0f, &fused);
+
+    printf("  info worst bank error over the minute %.2f deg\n", worst);
+    check_true(worst < 1.0f, "a minute at 30 deg of bank: within 1 deg");
+    check_true(fused, "the accelerometer stays in use through the turn");
+
+    printf("\nthe same, the airspeed reading 10 %% high\n");
+    worst = fly_turn(55.0f, &fused);
+    printf("  info worst bank error over the minute %.2f deg\n", worst);
+    check_true(worst < 3.0f, "airspeed 10 % out: within 3 deg");
+
+    /*
+     * A gentle turn is the hard one without airspeed: at 10 degrees the
+     * accelerometer reads only 1.5 % over 1 g, too little to be told
+     * from gravity, so it is believed and the bank bleeds away.
+     */
+    printf("\na gentle turn, 10 deg for two minutes, airspeed measured\n");
+    worst = fly_turn(50.0f, &fused, 10.0f, 120.0f);
+    printf("  info worst bank error %.2f deg\n", worst);
+    check_true(worst < 1.0f, "10 deg of bank held within 1 deg");
+
+    printf("\nthe same with no airspeed and no assumed speed\n");
+    worst = fly_turn(NAN, &fused, 10.0f, 120.0f);
+    printf("  info worst bank error %.2f deg\n", worst);
+    check_true(worst > 7.0f, "without it, the horizon leans most of the way to level");
+
+    printf("\nthe same at taxiing speed: airspeed not used\n");
+    worst = fly_turn(8.0f, &fused, 10.0f, 120.0f);
+    check_true(worst > 7.0f, "below airspeed_min_ms, as without airspeed");
+}
+
+/*
  * Re-acquisition. A gyro that saturates, or a burst of lost samples,
  * leaves the estimate far from the truth with a covariance that still
  * claims it is right - so every accelerometer sample afterwards fails
@@ -850,6 +954,7 @@ int main(void)
     test_steep_pitch();
     test_reset();
     test_coordinated_turn();
+    test_coordinated_turn_with_airspeed();
     test_reacquire();
     test_mag_disturbance();
     test_uncertainty();

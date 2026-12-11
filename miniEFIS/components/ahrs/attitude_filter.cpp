@@ -160,6 +160,7 @@ void AttitudeFilter::reset()
     m_turn_rate = 0.0f;
     m_rate = 0.0f;
     m_turn_quiet_s = 0.0f;
+    m_airspeed_ms = 0.0f;
     m_since_gravity_s = 0.0f;
     m_time_s = 0.0f;
     m_last_mag_s = 0.0f;
@@ -712,11 +713,33 @@ void AttitudeFilter::inject(const float dx[N])
  * so H = [ [h x]  0 ]. Rotation about gravity itself is in the null
  * space of [h x] - an accelerometer cannot see heading.
  */
-bool AttitudeFilter::gravityUpdate(const AttitudeVec3 &accel_g,
+void AttitudeFilter::setAirspeed(float true_airspeed_ms)
+{
+    /* NAN fails the comparison: none. */
+    m_airspeed_ms = (true_airspeed_ms >= m_config.airspeed_min_ms)
+                        ? true_airspeed_ms : 0.0f;
+}
+
+bool AttitudeFilter::gravityUpdate(const AttitudeVec3 &measured_g,
                                    const float rate[3], float dt,
                                    float *trust)
 {
     *trust = 0.0f;
+
+    /*
+     * With the airspeed measured, the flight path's own acceleration
+     * w x V added back (see airspeed_residual): what is left is gravity.
+     */
+    const bool airspeed = m_airspeed_ms > 0.0f;
+    AttitudeVec3 accel_g = measured_g;
+
+    if(airspeed)
+    {
+        const float v_g = m_airspeed_ms / 9.80665f;
+
+        accel_g.y += rate[2] * v_g;
+        accel_g.z -= rate[1] * v_g;
+    }
 
     const float magnitude = norm3(accel_g);
 
@@ -743,10 +766,14 @@ bool AttitudeFilter::gravityUpdate(const AttitudeVec3 &accel_g,
      * does not read as turning. Past the limit the reading says nothing
      * reliable about tilt, and is not used.
      */
-    const float turning =
-        m_config.accel_turn_speed_ms * m_turn_rate / 9.80665f;
+    const float turn_speed = airspeed
+        ? m_airspeed_ms * m_config.airspeed_residual
+        : m_config.accel_turn_speed_ms;
+    const float turn_limit = airspeed ? m_config.airspeed_turn_limit_g
+                                      : m_config.accel_turn_limit_g;
+    const float turning = turn_speed * m_turn_rate / 9.80665f;
 
-    if(turning > m_config.accel_turn_limit_g)
+    if(turning > turn_limit)
     {
         /* At 1 g for long, it is a bias and not a turn. */
         const bool at_one_g = fabsf(magnitude - m_gravity_reference) <

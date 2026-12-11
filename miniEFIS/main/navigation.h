@@ -15,11 +15,14 @@
 /*
  * One IMU sample, from the IMU task, in body axes: accelerometer in g,
  * gyro in deg/s. mag_uT is a fresh, calibrated magnetometer reading in
- * body axes, or NULL - each reading passed once only.
+ * body axes, or NULL - each reading passed once only. true_airspeed_ms
+ * the current TAS (airspeed.h), NAN with none: the attitude filter
+ * subtracts the turn's acceleration with it.
  */
 void navigation_process_imu(const AttitudeVec3 &accel_g,
                             const AttitudeVec3 &gyro_dps,
                             const AttitudeVec3 *mag_uT,
+                            float true_airspeed_ms,
                             float dt_s);
 
 /* Everything, one consistent snapshot. Safe from any task.

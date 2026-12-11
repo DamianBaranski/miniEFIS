@@ -67,10 +67,13 @@ static bool read_barometer(float *altitude_m)
 void navigation_process_imu(const AttitudeVec3 &accel_g,
                             const AttitudeVec3 &gyro_dps,
                             const AttitudeVec3 *mag_uT,
+                            float true_airspeed_ms,
                             float dt_s)
 {
     float altitude = 0.0f;
     const bool have_altitude = read_barometer(&altitude);
+
+    s_navigator.setAirspeed(true_airspeed_ms);
 
     s_navigator.update(accel_g, gyro_dps, mag_uT,
                        have_altitude ? &altitude : 0, dt_s);

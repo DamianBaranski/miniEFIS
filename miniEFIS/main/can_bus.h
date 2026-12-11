@@ -182,6 +182,9 @@ void can_bus_get(can_data_t *out);
 /* Only the bus state and counters: a much smaller copy. */
 void can_bus_get_stats(can_bus_stats_t *out);
 
+/* Only the air data and the OAT, for the IMU task (airspeed.h). */
+void can_bus_get_air(can_air_data_t *air, can_oat_t *oat);
+
 
 /*
  * Whether a message is current at now_us: it arrived within 3 periods,

@@ -248,6 +248,32 @@ struct AttitudeConfig
     float accel_turn_timeout_s = 20.0f;
 
     /*
+     * With the true airspeed measured (setAirspeed()) the turn is not
+     * bounded but subtracted. In a turn the accelerometer also feels the
+     * acceleration that bends the flight path, w x V: with V along the
+     * body x axis, (0, r V, -q V). Added back to the reading, what is
+     * left is gravity again - in a coordinated turn exactly the bank
+     * the aircraft is flying - and the accelerometer goes on being used
+     * through the turn instead of the attitude coasting on the gyro.
+     *
+     * What the correction cannot know - the angle of attack and
+     * sideslip, which tilt V off the x axis, an airspeed error, the
+     * sensor's distance from the centre of gravity - is taken as
+     * airspeed_residual of the full V w, and treated as the turn bound
+     * above treats V w: added to the noise, and past
+     * airspeed_turn_limit_g the accelerometer is not used. 0.1 of V w
+     * against 0.08 g keeps it in use up to about 0.8 g of turn, 38
+     * degrees of bank.
+     *
+     * Below airspeed_min_ms - on the ground, taxiing, a pitot reading
+     * nothing - the airspeed is not used, and accel_turn_speed_ms
+     * applies as without one.
+     */
+    float airspeed_min_ms = 15.0f;
+    float airspeed_residual = 0.1f;
+    float airspeed_turn_limit_g = 0.08f;
+
+    /*
      * The gyro bias is learned - from either sensor - only while the
      * rotation, smoothed, is slower than this. Rolling into a turn the
      * accelerometer disagrees with the gyro for reasons that have
@@ -381,6 +407,13 @@ public:
                       const AttitudeVec3 *mag,
                       float dt_s);
 
+    /*
+     * The true airspeed, m/s, for the samples that follow: NAN or 0 when
+     * there is none (see airspeed_min_ms). From the updating task,
+     * before update().
+     */
+    void setAirspeed(float true_airspeed_ms);
+
     /* One consistent snapshot. Safe from any task. */
     AttitudeSample sample() const;
 
@@ -468,6 +501,7 @@ private:
     float m_turn_rate;              /* smoothed pitch and yaw rate, rad/s */
     float m_rate;                   /* smoothed total rate, rad/s */
     float m_turn_quiet_s;           /* "turning" at 1 g: perhaps bias */
+    float m_airspeed_ms;            /* true airspeed, 0: none */
     float m_since_gravity_s;        /* since the accelerometer was used */
     float m_mag_reject_s;
     float m_time_s;                 /* sum of the intervals given */

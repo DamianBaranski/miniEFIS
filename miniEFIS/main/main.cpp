@@ -1,7 +1,9 @@
+#include "airspeed.h"
 #include "alignment.h"
 #include "app_settings.h"
 #include "engine_limits.h"
 #include "can_bus.h"
+#include "airspeed_widget.h"
 #include "altitude_widget.h"
 #include "horizon_screen.h"
 #include "board.h"
@@ -96,10 +98,15 @@ static void imu_task(void *argument)
          * (navigation.h). A magnetometer reading that arrives on a
          * failed IMU step waits for the next good one.
          */
+        /* The RSU's airspeed, each step: the filter needs it with the
+         * gyro it goes with. */
+        airspeed_update(dt_s);
+
         if(status == ESP_OK)
         {
             navigation_process_imu(accel_body, gyro_body,
-                                   mag_fresh ? &mag_body : nullptr, dt_s);
+                                   mag_fresh ? &mag_body : nullptr,
+                                   airspeed_for_filter(), dt_s);
             mag_fresh = false;
 
             alignment_record(accel_body, gyro_body);
@@ -125,6 +132,12 @@ static void build_ui(void)
     altitude_widget_set_units(app_settings().units == UNITS_AVIATION
                                   ? ALTITUDE_UNITS_AVIATION
                                   : ALTITUDE_UNITS_METRIC);
+
+    /* The altitude panel's mirror; hidden until the RSU is heard. */
+    airspeed_widget_create(lv_scr_act());
+    airspeed_widget_set_units(app_settings().units == UNITS_AVIATION
+                                  ? AIRSPEED_UNITS_KNOTS
+                                  : AIRSPEED_UNITS_KMH);
 
     /* The settings and diagnostics screens, and the double tap menu
      * that switches between them and this one. */
@@ -173,6 +186,7 @@ extern "C" void app_main(void)
     /* The saved settings that act on the hardware. */
     display_set_backlight(app_settings().brightness);
     navigation_set_sea_level_pressure(app_settings().qnh_pa);
+    airspeed_set_zero(app_settings().pitot_zero_pa);
     ESP_ERROR_CHECK(lvgl_port_start(build_ui));
 
     diagnostics_start();

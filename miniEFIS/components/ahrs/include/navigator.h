@@ -58,6 +58,14 @@ public:
                 const float *altitude_m,
                 float dt_s);
 
+    /*
+     * The true airspeed, m/s, for the samples that follow - NAN or 0
+     * with none. The attitude filter subtracts the turn's acceleration
+     * with it (AttitudeConfig::airspeed_residual). From the updating
+     * task, before update().
+     */
+    void setAirspeed(float true_airspeed_ms) { m_attitude.setAirspeed(true_airspeed_ms); }
+
     /* A changed altimeter setting: move the altitude, not the rest.
      * From the updating task. */
     void shiftAltitude(float delta_m) { m_vertical.shiftAltitude(delta_m); }

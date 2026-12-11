@@ -564,6 +564,14 @@ void can_bus_get_stats(can_bus_stats_t *out)
     portEXIT_CRITICAL(&s_lock);
 }
 
+void can_bus_get_air(can_air_data_t *air, can_oat_t *oat)
+{
+    portENTER_CRITICAL(&s_lock);
+    *air = s_data.air;
+    *oat = s_data.oat;
+    portEXIT_CRITICAL(&s_lock);
+}
+
 bool can_fresh(const can_stamp_t *stamp, int64_t now_us, uint32_t period_ms)
 {
     if(stamp == NULL || stamp->count == 0)

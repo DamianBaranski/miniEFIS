@@ -432,6 +432,7 @@ const CHARTS=[
  ['Gyro bias, deg/s','TEL',[['bias_x_dps','x','#f66'],['bias_y_dps','y','#6f6'],['bias_z_dps','z','#6af']]],
  ['Altitude, m','TEL',[['alt_m','altitude','#fff']]],
  ['Vertical speed, m/s','TEL',[['vs_ms','v/s','#6f6']]],
+ ['Airspeed from the RSU, m/s','TEL',[['ias_ms','IAS','#6af'],['tas_ms','TAS','#fa4']]],
  ['Magnetic field, body, uT','TEL',[['mf_ut','fwd','#f66'],['mr_ut','right','#6f6'],['md_ut','down','#6af'],['b_ut','|B|','#fff']]],
  ['Pressure, Pa','TEL',[['p_pa','pressure','#ccc']]],
  ['Field strength uT, dip deg','TEL',[['b_ut','|B|','#fff'],['dip_deg','dip','#f6f']]],

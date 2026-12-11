@@ -2,6 +2,8 @@
 #include "fonts.h"
 #include "alignment.h"
 #include "altimeter_screen.h"
+#include "airspeed.h"
+#include "airspeed_widget.h"
 #include "altitude_widget.h"
 #include "app_settings.h"
 #include "diag_stream.h"
@@ -45,6 +47,7 @@ typedef enum {
     PAGE_SCREENS,
     PAGE_ENGINE,
     PAGE_MOUNTING,
+    PAGE_AIRSPEED,
     PAGE_WIFI,
     PAGE_COMPASS,
     PAGE_CUSTOM,                /* the custom engine's values */
@@ -392,6 +395,8 @@ static void on_units(lv_event_t *e)
     app_settings_set_units(units);
     altitude_widget_set_units(units == UNITS_AVIATION ? ALTITUDE_UNITS_AVIATION
                                                       : ALTITUDE_UNITS_METRIC);
+    airspeed_widget_set_units(units == UNITS_AVIATION ? AIRSPEED_UNITS_KNOTS
+                                                      : AIRSPEED_UNITS_KMH);
     altimeter_screen_units_changed();
 
     check_only(lv_event_get_target(e), index);
@@ -968,6 +973,150 @@ static void build_mounting(lv_obj_t *screen)
     }
 }
 
+/* ---- airspeed ------------------------------------------------------------- */
+
+static lv_obj_t *s_airspeed_status = NULL;
+static lv_obj_t *s_zero_button = NULL;
+static lv_obj_t *s_zero_clear_button = NULL;
+static lv_timer_t *s_zero_timer = NULL;
+static const char *s_zero_result = NULL;    /* the last zeroing's outcome */
+static uint32_t s_zero_result_colour = HINT_COLOUR;
+
+static void show_airspeed(void)
+{
+    if(s_airspeed_status == NULL)
+        return;
+
+    const AirDataSample air = airspeed_sample();
+    const bool knots = app_settings().units == UNITS_AVIATION;
+    const float scale = knots ? 1.943844f : 3.6f;
+    const char *unit = knots ? "kt" : "km/h";
+
+    char text[200];
+    int n = 0;
+    float raw = 0.0f;
+
+    if(airspeed_raw_pa(&raw))
+        n += snprintf(text + n, sizeof(text) - n,
+                      "IAS %.0f %s, TAS %.0f %s\nPitot %.1f Pa, zero %.1f Pa",
+                      air.indicated_ms * scale, unit, air.true_ms * scale, unit,
+                      raw, airspeed_zero());
+    else
+        n += snprintf(text + n, sizeof(text) - n,
+                      "Nothing from the RSU\nZero %.1f Pa", airspeed_zero());
+
+    if(s_zero_result != NULL)
+        snprintf(text + n, sizeof(text) - n, "\n%s", s_zero_result);
+
+    set_status(s_airspeed_status,
+               s_zero_result != NULL ? s_zero_result_colour
+                                     : (air.valid ? GOOD_COLOUR : HINT_COLOUR),
+               text);
+    set_enabled(s_zero_clear_button, airspeed_zero() != 0.0f && s_zero_timer == NULL);
+}
+
+static void stop_zeroing(const char *result, uint32_t colour)
+{
+    if(s_zero_timer != NULL)
+    {
+        lv_timer_del(s_zero_timer);
+        s_zero_timer = NULL;
+    }
+
+    s_zero_result = result;
+    s_zero_result_colour = colour;
+    set_enabled(s_zero_button, true);
+    show_airspeed();
+}
+
+/* Runs on if the page is left: the measurement is finished, only not shown. */
+static void update_zeroing(lv_timer_t *timer)
+{
+    (void)timer;
+
+    float zero = 0.0f;
+
+    switch(airspeed_zero_poll(&zero))
+    {
+    case AIRSPEED_ZERO_MEASURING:
+        show_airspeed();
+        return;
+    case AIRSPEED_ZERO_DONE:
+        app_settings_set_pitot_zero(zero);
+        stop_zeroing("Zeroed", GOOD_COLOUR);
+        return;
+    case AIRSPEED_ZERO_NO_DATA:
+        stop_zeroing("Not zeroed: nothing from the RSU", FAILED_COLOUR);
+        return;
+    case AIRSPEED_ZERO_UNSTEADY:
+        stop_zeroing("Not zeroed: the reading moved - wind? Cover the pitot",
+                     WARNING_COLOUR);
+        return;
+    case AIRSPEED_ZERO_TOO_LARGE:
+        stop_zeroing("Not zeroed: too large for an offset - airflow?", FAILED_COLOUR);
+        return;
+    default:
+        stop_zeroing(NULL, HINT_COLOUR);
+        return;
+    }
+}
+
+static void update_airspeed(lv_timer_t *timer)
+{
+    (void)timer;
+
+    if(lv_scr_act() == s_screen && s_zero_timer == NULL)
+        show_airspeed();
+}
+
+static void on_zero(lv_event_t *e)
+{
+    (void)e;
+
+    if(s_zero_timer != NULL)
+        return;
+
+    airspeed_zero_start();
+
+    s_zero_result = "Measuring - keep the pitot still...";
+    s_zero_result_colour = TEXT_COLOUR;
+    set_enabled(s_zero_button, false);
+    show_airspeed();
+
+    s_zero_timer = lv_timer_create(update_zeroing, CALIBRATION_UPDATE_MS, NULL);
+}
+
+static void on_zero_clear(lv_event_t *e)
+{
+    (void)e;
+
+    if(s_zero_timer != NULL)
+        return;
+
+    airspeed_set_zero(0.0f);
+    app_settings_set_pitot_zero(0.0f);
+    s_zero_result = NULL;
+    show_airspeed();
+}
+
+static void build_airspeed(lv_obj_t *screen)
+{
+    s_airspeed_status = make_text(screen, FONT_SMALL, HINT_COLOUR, "");
+
+    s_zero_button = make_button(screen, "Zero airspeed", 220, on_zero);
+    s_zero_clear_button = make_button(screen, "Clear zero", 220, on_zero_clear);
+
+    make_text(screen, FONT_SMALL, HINT_COLOUR,
+              "On the ground, engine off, the pitot covered or out of the "
+              "wind: press Zero airspeed. The RSU's reading is averaged for "
+              "two seconds and taken as zero from then on.");
+
+    if(s_zero_timer != NULL)
+        set_enabled(s_zero_button, false);
+
+    show_airspeed();
+}
+
 /* ---- Wi-Fi ---------------------------------------------------------- */
 
 static lv_obj_t *s_wifi_status = NULL;
@@ -1135,12 +1284,12 @@ static void build_compass(lv_obj_t *screen)
 
 static const char *const MAIN_MAP[] = {
     "Display", "\n", "Screens", "\n", "Engine", "\n",
-    "Mounting", "\n", "Wi-Fi", "\n", "Compass", ""
+    "Mounting", "\n", "Airspeed", "\n", "Wi-Fi", "\n", "Compass", ""
 };
 
 static const page_t MAIN_PAGES[] = {
-    PAGE_DISPLAY, PAGE_SCREENS, PAGE_ENGINE, PAGE_MOUNTING, PAGE_WIFI,
-    PAGE_COMPASS
+    PAGE_DISPLAY, PAGE_SCREENS, PAGE_ENGINE, PAGE_MOUNTING, PAGE_AIRSPEED,
+    PAGE_WIFI, PAGE_COMPASS
 };
 
 static void on_main(lv_event_t *e)
@@ -1179,6 +1328,7 @@ static const char *title_of(int page)
     case PAGE_SCREENS:        return "SCREENS";
     case PAGE_ENGINE:         return "ENGINE";
     case PAGE_MOUNTING:       return "MOUNTING";
+    case PAGE_AIRSPEED:       return "AIRSPEED";
     case PAGE_WIFI:           return "WI-FI";
     case PAGE_COMPASS:        return "COMPASS";
     case PAGE_CUSTOM:         return "CUSTOM ENGINE";
@@ -1210,6 +1360,9 @@ static void build_page(void *argument)
     s_level_status = NULL;
     s_level_button = NULL;
     s_level_clear_button = NULL;
+    s_airspeed_status = NULL;
+    s_zero_button = NULL;
+    s_zero_clear_button = NULL;
     s_wifi_status = NULL;
     s_copy_status = NULL;
     s_number_matrix = NULL;
@@ -1241,6 +1394,7 @@ static void build_page(void *argument)
     case PAGE_SCREENS:        build_screens(s_screen);        break;
     case PAGE_ENGINE:         build_engine(s_screen);         break;
     case PAGE_MOUNTING:       build_mounting(s_screen);       break;
+    case PAGE_AIRSPEED:       build_airspeed(s_screen);       break;
     case PAGE_WIFI:           build_wifi(s_screen);           break;
     case PAGE_COMPASS:        build_compass(s_screen);        break;
     case PAGE_CUSTOM:         build_custom(s_screen);         break;
@@ -1292,4 +1446,5 @@ void settings_screen_create(lv_obj_t *screen)
 
     lv_timer_create(update_compass, UPDATE_PERIOD_MS, NULL);
     lv_timer_create(update_wifi, 500, NULL);
+    lv_timer_create(update_airspeed, 500, NULL);
 }

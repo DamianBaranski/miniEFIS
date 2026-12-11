@@ -12,11 +12,12 @@ no polling, no configuration over the bus and no alarm messages.
 Each box is set up locally, by its own button, jumper or USB. Limits and
 warnings are decided on the EFIS from the values it receives.
 
-Status: receiving is implemented (`main/can_bus.cpp`, shown on the debug
-web page and at `GET /can`). The HSI screen uses the GPS messages
-(0x200-0x202), and the engine and cylinders screens engine 1's
-(0x300-0x306). The other screens and the attitude filter do not use the
-data yet, nor engine 2, and the CAN BUS setting is not there yet.
+Status: receiving is implemented (`main/can_bus.cpp`, shown on the web
+page and at `GET /can`). The horizon's airspeed panel and the attitude
+filter use the air data (0x100, and 0x101 when sent), the HSI screen
+the GPS messages (0x200-0x202), and the engine and cylinders screens
+engine 1's (0x300-0x306). Engine 2 is not used yet, and the CAN BUS
+setting is not there yet.
 
 ## 1. Physical layer
 
@@ -312,16 +313,19 @@ that misses three heartbeats is shown as gone.
   pattern as `sensor_readings`. Screens read that structure. After
   bus-off the driver is recovered and restarted, and the event is
   logged to the web log.
-* **Airspeed.** The EFIS works out IAS and TAS from `0x100`, its own
-  static pressure and the OAT. The pitot zero offset is captured from a
-  button on the Settings screen, on the ground with no wind, and stored
-  on the EFIS. The RSU itself needs no configuration.
-* **Airspeed into the attitude filter.** TAS feeds `accel_turn_speed_ms`
-  (`components/ahrs/include/attitude_filter.h`). The filter can then
-  subtract the centripetal acceleration in a turn, so a sustained turn
-  no longer leans the horizon towards level, which is today's main
-  limitation (see "Estimation" in `README.md`). With no air data, or
-  with stale air data, it falls back to 0 as now.
+* **Airspeed.** The DU works out IAS and TAS from `0x100`, its own
+  static pressure and the OAT when `0x101` comes, else the standard
+  atmosphere's temperature (`components/ahrs/include/air_data.h`,
+  `main/airspeed.cpp`). The pitot zero offset is captured from
+  Settings, Airspeed, Zero airspeed, on the ground with no wind, and
+  stored on the DU. The RSU itself needs no configuration. The
+  position-error table is not there yet: IAS is taken as CAS.
+* **Airspeed into the attitude filter.** TAS goes to
+  `AttitudeFilter::setAirspeed()`, which subtracts the turn's
+  acceleration w x V, so a sustained turn no longer leans the horizon
+  towards level (see "Limits" in `README.md`). With no air data, stale
+  or faulty air data, or below 15 m/s, it falls back to the assumed
+  speed, 0 by default.
 * **GPS.** Ground speed and track go on the compass screen. GPS altitude
   is used as a cross-check against the baro altitude, not as a
   replacement for it.
