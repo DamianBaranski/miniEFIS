@@ -1,6 +1,6 @@
 # Name,     Type, SubType, Offset,   Size,  Flags
 # LVGL plus the panel driver do not fit the default 1 MB app partition.
-# Two app slots for updates over Wi-Fi (main/wifi_debug.h): the running
+# Two app slots for updates over Wi-Fi (main/web_server.h): the running
 # image writes the other one, and otadata says which to boot.
 nvs,        data, nvs,     0x9000,   0x6000,
 phy_init,   data, phy,     0xf000,   0x1000,

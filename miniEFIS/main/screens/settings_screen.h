@@ -6,7 +6,7 @@
  * Settings, a page at a time: the main page lists Display (units,
  * backlight), Screens (which instruments are shown), Engine (its type,
  * and the custom engine's limits, a page for each value), Mounting (Set
- * level), Wi-Fi debug and Compass (the magnetometer, its calibration,
+ * level), Wi-Fi and Compass (the magnetometer, its calibration,
  * and the raw sensor stream for tools/sensor_plot.py while it is open).
  * Each page has a Back button; leaving the screen goes back to the main
  * page. All of it is kept across restarts.

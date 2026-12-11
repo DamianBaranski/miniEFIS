@@ -310,7 +310,7 @@ static void report_headroom(void)
 {
     static const char *const tasks[] = {
         "imu", "lvgl", "sensors", "imu_diag", "diag_stream", "esp_timer",
-        "httpd", "wifi_debug", "wifi", "tiT", "sys_evt", "ipc0", "ipc1"
+        "httpd", "web_server", "wifi", "tiT", "sys_evt", "ipc0", "ipc1"
     };
 
     char line[320];

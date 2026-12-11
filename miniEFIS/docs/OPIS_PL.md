@@ -6,16 +6,15 @@ MiniEFIS to mały elektroniczny przyrząd pokładowy montowany w tablicy przyrz�
 Urządzenie ma wbudowane czujniki położenia, kompas magnetyczny i barometr. Zaawansowane algorytmy łączą ich wskazania tak, że horyzont pozostaje stabilny także w zakrętach, a wysokość i prędkość pionowa reagują szybko i bez szumów.
 
 Opcjonalnie można podłączyć zewnętrzne moduły:
-- **GPS**, potrzebny do nawigacji po trasie (ekran HSI),
-- **czujnik prędkości i temperatury zewnętrznej,**
-- **moduł silnika** (obroty, temperatury, ciśnienia, paliwo), potrzebny do ekranów silnika i cylindrów.
+- **moduł czujników RSU** (Remote Sensor Unit): prędkość z rurki Pitota oraz, z podłączonym odbiornikiem, **GPS** potrzebny do nawigacji po trasie (ekran HSI),
+- **moduł silnika (EIU)** (obroty, temperatury, ciśnienia, paliwo), potrzebny do ekranów silnika i cylindrów.
 
 W jednym samolocie może pracować kilka MiniEFIS korzystających z tych samych modułów.
 
 ## Obsługa
 - **Podwójne stuknięcie** w ekran otwiera **menu** z listą wszystkich ekranów. Stuknięcie poza menu je zamyka.
 - **Przesunięcie palcem w lewo lub w prawo** przełącza przyrządy po kolei: horyzont → wysokościomierz → zakrętomierz → kompas → HSI → silnik → cylindry i znowu od początku. Ustawienia są dostępne tylko z menu.
-- **Niepotrzebne ekrany można wyłączyć** w ustawieniach, np. HSI, gdy nie ma modułu GPS. Wyłączony ekran znika z menu i jest pomijany przy przesuwaniu.
+- **Niepotrzebne ekrany można wyłączyć** w ustawieniach, np. HSI, gdy nie ma GPS. Wyłączony ekran znika z menu i jest pomijany przy przesuwaniu.
 - Urządzenie **pamięta ostatni ekran** i wszystkie ustawienia, także po wyłączeniu zasilania.
 
 ---
@@ -55,7 +54,7 @@ W jednym samolocie może pracować kilka MiniEFIS korzystających z tych samych 
   - **NO MAGNETOMETER**: awaria czujnika.
 
 ## 5. HSI (nawigacja po trasie)
-- **Wymaga modułu GPS** i trasy wczytanej z pliku GPX przez przeglądarkę.
+- **Wymaga GPS** (moduł RSU z odbiornikiem) i trasy wczytanej z pliku GPX przez przeglądarkę.
 - **Róża kursowa:** u góry jest zawsze aktualny kierunek lotu.
 - **Wskaźniki na róży:**
   - **magentowy trójkąt:** kierunek do aktywnego punktu trasy,
@@ -76,7 +75,7 @@ W jednym samolocie może pracować kilka MiniEFIS korzystających z tych samych 
 - **Ostrzeżenia:** **NO ROUTE** (brak trasy) lub **NO GPS** (brak sygnału GPS).
 
 ## 6. Silnik
-- **Wymaga modułu silnika.**
+- **Wymaga modułu silnika (EIU).**
 - **Obrotomierz** na górze ekranu: łuk z zakresami zielonym, żółtym i czerwonym, wskazówka i obroty liczbowo. Pod nimi ciśnienie w kolektorze ssącym, jeśli silnik je mierzy.
 - **Paski** z zakresami i znacznikiem wartości:
   - ciśnienie i temperatura oleju,
@@ -118,5 +117,6 @@ Ustawienia to lista działów. Każdy otwiera się na osobnej stronie z przycisk
 Po włączeniu Wi-Fi w przeglądarce telefonu lub komputera można:
 - **wczytać trasę z pliku GPX**, przejrzeć jej punkty i wybrać „direct to” do dowolnego z nich,
 - **oglądać wykresy** wskazań na żywo,
-- **sprawdzić podłączone moduły** (GPS, silnik itd.),
+- **sprawdzić podłączone moduły** (RSU, silnik itd.),
 - **zaktualizować oprogramowanie** bezprzewodowo; nieudana aktualizacja automatycznie wraca do poprzedniej wersji.
+- **zaktualizować oprogramowanie modułu RSU** przez magistralę CAN, tylko na ziemi; na czas aktualizacji znikają prędkość i GPS.

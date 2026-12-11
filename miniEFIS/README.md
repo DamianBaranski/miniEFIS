@@ -17,6 +17,11 @@ pointing at the ground.
 
 ESP-IDF project - no Arduino core, no Arduino libraries.
 
+On the CAN bus (`docs/CAN_PROTOCOL.md`) this board is the **display
+unit (DU)**. Two remote boxes feed it: the **remote sensor unit (RSU)**,
+for airspeed and GPS (`../miniEFIS_rsu`), and the **engine interface
+unit (EIU)**, for engine data.
+
 ## Requirements
 
 * ESP32-S3 with **octal PSRAM** - the two 480x480x16bpp framebuffers are
@@ -114,12 +119,12 @@ components/lvgl/      LVGL 8.3, vendored without its docs, tests, demos and
                       env_support/cmake/esp.cmake to match; turning a demo on
                       needs them back
 main/                 start-up, navigation (what every screen reads), sensors,
-                      settings, Wi-Fi debug, logging, fast drawing
+                      settings, Wi-Fi, logging, fast drawing
 main/screens/         one file pair per screen, the menu that switches them
                       (screen_manager), and the update screen
 main/widgets/         pieces drawn on a screen: the altitude panel
 tools/                PC side: live sensor plot from the serial stream, GPS
-                      and engine monitoring unit emulators for the CAN bus
+                      and engine interface unit emulators for the CAN bus
 test/                 host build of components/ahrs plus its tests
 ```
 
@@ -159,8 +164,8 @@ other.
 | Magnetometer calibration UI | `main/screens/settings_screen.cpp` |
 | Calibration acceptance (coverage, tilt, fit), magnetic dip | `MagCalibratorConfig`, `components/ahrs/include/mag_calibration.h`; dip also `CONFIG_MAG_DIP_DEG` |
 | Settings pages, the custom engine's editor | `main/screens/settings_screen.cpp` |
-| Wi-Fi network, access point password | `make menuconfig`, "Wi-Fi debug", or the web page |
-| Wi-Fi debug web page, update checks | `main/wifi_debug.cpp` |
+| Wi-Fi network, access point password | `make menuconfig`, "Wi-Fi", or the web page |
+| Wi-Fi web page, update checks | `main/web_server.cpp` |
 | What the display shows during an update | `main/screens/update_screen.cpp` |
 | Text sizes on every screen | `main/fonts.h` (and the fonts enabled in `sdkconfig.defaults`) |
 | How much log the web page keeps | `WEB_LOG_SIZE`, `main/web_log.cpp` |
@@ -321,7 +326,7 @@ crashed while building the menu. The start-up log prints the figure.
   before. The one flown to now is lit; tap outside the list or Close
   to leave it.
 
-  The route comes from the debug page's Route section (or `POST
+  The route comes from the web page's Route section (or `POST
   /route`): the file's first `<rte>`, else its `<wpt>`s in order, else
   its track, up to 100 points. It is saved in NVS with the active
   waypoint, so a restart carries on with the same leg. Loading it goes
@@ -337,7 +342,7 @@ crashed while building the menu. The start-up log prints the figure.
   host tests. `tools/gps_emulator.py --gpx FILE` flies a file's route
   for testing, `--offset` to one side of it and `--above` over its
   path.
-* **Engine** - engine 1 from the CAN bus engine unit
+* **Engine** - engine 1 from the EIU on the CAN bus
   (`docs/CAN_PROTOCOL.md`). The RPM dial over the top, with the manifold
   pressure under its number; below it a bar each for oil pressure and
   temperature, the hottest CHT, the coolant (Rotax) or the hottest EGT
@@ -353,9 +358,9 @@ crashed while building the menu. The start-up log prints the figure.
   Rotax 912, Lycoming O-320, IO-540, or a custom one - with the usual limits for the
   type (`main/engine_limits.cpp`): check them against the engine's
   manual. Values are metric: bar, deg C, L, L/h. A value whose message
-  has stopped shows as dashes, and with nothing from the engine unit the
-  screens say NO ENGINE DATA. `tools/emu_emulator.py` emulates the
-  engine unit for testing.
+  has stopped shows as dashes, and with nothing from the EIU the
+  screens say NO ENGINE DATA. `tools/eiu_emulator.py` emulates the
+  EIU for testing.
 
   A swipe down from the top of either opens what they show: EGT and CHT
   bars on the cylinders screen (one of them always stays), MAP under the RPM,
@@ -378,7 +383,7 @@ crashed while building the menu. The start-up log prints the figure.
     NVS (`main/engine_limits.cpp`); the RPM dial's ticks follow its top
     RPM.
   * **Mounting** - Set level.
-  * **Wi-Fi** - Wi-Fi debug.
+  * **Wi-Fi** - the web page over Wi-Fi.
   * **Compass** - the magnetometer's live reading and its calibration.
     While this page is open the raw `$DIAG` stream runs too.
 
@@ -485,9 +490,9 @@ Saving writes flash, which pauses PSRAM and with it the panel's DMA; the
 picture may flicker for a frame. `CONFIG_LCD_RGB_RESTART_IN_VSYNC` puts
 it back in register at the next frame rather than leaving it shifted.
 
-## Wi-Fi debug
+## Wi-Fi and the web page
 
-For a unit with no USB or serial connection: **Settings > Wi-Fi debug**
+For a unit with no USB or serial connection: **Settings > Wi-Fi**
 switches on a web page with the log and firmware updates. The setting is
 kept, so the unit comes back up with Wi-Fi after a restart.
 
@@ -535,12 +540,12 @@ curl -o compass.bmp http://192.168.0.124/screenshot.bmp
 
 ### Endpoints
 
-All are served by `main/wifi_debug.cpp`, with no login. In the examples
+All are served by `main/web_server.cpp`, with no login. In the examples
 the unit is at 192.168.0.124.
 
 | Endpoint | Method | Returns / does |
 | --- | --- | --- |
-| `/` | GET | The debug page: charts, compass, CAN bus, route, log, update, device |
+| `/` | GET | The web page: charts, compass, CAN bus, route, log, update, device |
 | `/status` | GET | JSON: firmware `version`, `built` date and time, running `partition`, `uptime_s`, free `heap_internal` and `heap_psram` in bytes, `network` (SSID and address, or the access point), `rssi` in dBm, `reset`: the last reset reason and crash, and `fb_guard_hits`: writes found beside the framebuffers (should stay 0) |
 | `/log?from=N` | GET | Text: the log from ring position N on, up to 4 KB per request. The `X-Log-Next` header is the position to ask for next. `from=0` starts with the oldest line kept, and `from=end` returns only the current position |
 | `/stream?from=N` | GET | Text, paged like `/log`: the `$DIAG`/`$COMP` sentences, written only while the Compass screen or the Compass page of settings is showing. Used by `tools/sensor_plot.py --url` |
@@ -556,6 +561,8 @@ the unit is at 192.168.0.124.
 | `/touch?x=X&y=Y[&x2=X&y2=Y][&ms=N]` | GET | A touch as if on the panel, for testing the screens remotely: a tap at (x, y), or with x2, y2 a swipe to there; `ms` is how long the finger is down (default 100; about 300 for a swipe). With `/screenshot.bmp` it drives and checks the menus without anyone at the unit |
 | `/coredump` | GET | The core dump of the last crash as `coredump.elf`, or 404 if none is stored. For `idf.py coredump-info --core coredump.elf` |
 | `/update` | POST | Installs the request body, `build/miniefis.bin`, into the other OTA slot and restarts into it. The response is the result as text. A file that isn't this project's ESP32-S3 application is refused before anything is erased |
+| `/rsu/update` | POST | The body is the RSU's `rsu_app_signed.bin`: checked (header, device, size, CRC), then written over the CAN bus through the unit's bootloader by a task of its own. The response is `started` or why it was refused. See `docs/CAN_PROTOCOL.md` section 7 |
+| `/rsu` | GET | JSON: the RSU update's `busy`, `phase` (idle, waiting, erasing, writing, verifying, starting, done, failed), `percent`, image `bytes` and `image` version, `message`, and the `unit` as its heartbeat says (`state`, `fw`, `fresh`), or null if never heard |
 | `/restart` | POST | Restarts the unit |
 | `/wifi` | POST | Form fields `ssid` and `password`: saves the network to join and joins it now |
 
@@ -569,13 +576,15 @@ curl -X POST "http://192.168.0.124/route/direct?wpt=2"
 curl -X DELETE http://192.168.0.124/route
 curl -X POST --data-binary @build/miniefis.bin \
      -H "Content-Type: application/octet-stream" http://192.168.0.124/update
+curl --data-binary @rsu_app_signed.bin http://192.168.0.124/rsu/update
+curl http://192.168.0.124/rsu
 curl -X POST http://192.168.0.124/restart
 curl -o coredump.elf http://192.168.0.124/coredump
 curl -d "ssid=MyNetwork&password=secret" http://192.168.0.124/wifi
 ```
 
 A new image boots on trial (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`). It
-confirms itself once `app_main` has finished - and, if Wi-Fi debug is
+confirms itself once `app_main` has finished - and, if Wi-Fi is
 on, once its web server is up again. One that crashes or hangs before
 then is replaced by the previous image at the next restart, so a bad
 update cannot take away the only way to install a good one.
@@ -606,7 +615,7 @@ touched.
 Code and constants also run from PSRAM (XIP, `sdkconfig.defaults`),
 which drew faster than running them from flash.
 
-Restarts go through `restart()` in `main/wifi_debug.cpp`, not
+Restarts go through `restart()` in `main/web_server.cpp`, not
 `esp_restart()`. ESP-IDF 5.2 turns the cache off on the S3 before
 stopping the second core, and with LVGL drawing on that core nearly all
 the time it crashed on two restarts in six; core 1 is now parked first.
@@ -625,7 +634,7 @@ filter's uncertainty and accelerometer weight, rates, gyro bias,
 acceleration, turn rate and slip, altitude, vertical speed, pressure,
 temperature, magnetic field) and `$SYS` once a second (frame rate and
 drawing time, the IMU's sample count and interval, the attitude's peak
-to peak over the second, errors, heap). The Wi-Fi debug page charts
+to peak over the second, errors, heap). The web page charts
 them live - the last 30 s, minute or five minutes, with a pause - and
 `/telemetry?from=0` serves them raw, CSV after a `$TELH`/`$SYSH` header
 line with the column names. `main/diagnostics.h` has the format.
@@ -641,7 +650,7 @@ of the hard iron. Two charts beside it give the field strength and dip,
 and the filter's heading against each sample's own.
 
 The CAN bus section shows what `main/can_bus.cpp` has received from the
-air data unit, the GPS and the engine units (`docs/CAN_PROTOCOL.md`):
+remote sensor unit (RSU: air data and GPS) and the EIUs (`docs/CAN_PROTOCOL.md`):
 the bus state and its counters (frames per second, unknown IDs, bad
 lengths, bus errors, frames lost, error counters), then every message
 of the protocol with its ID, how long ago it last came - greyed out
@@ -711,7 +720,7 @@ python3 tools/sensor_plot.py --save mag.png --duration 30   # no window
 python3 tools/sensor_plot.py --url http://192.168.4.1       # over Wi-Fi
 ```
 
-`--url` reads the same lines from the Wi-Fi debug web server instead of
+`--url` reads the same lines from the web server instead of
 the serial port; the address is on the unit's settings screen. It polls
 five times a second and starts from the newest, so it lags by up to
 about 200 ms, and like the serial stream it only has data while the

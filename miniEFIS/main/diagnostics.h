@@ -5,7 +5,7 @@
 
 /*
  * Telemetry for the whole pipeline - sensors, filters and display - for
- * the Wi-Fi debug page's charts (wifi_debug.h), from a low priority task
+ * the web page's charts (web_server.h), from a low priority task
  * of its own.
  *
  * Two sentences, in the telemetry stream (web_log.h), not the log:

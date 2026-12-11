@@ -1,4 +1,5 @@
-#include "wifi_debug.h"
+#include "web_server.h"
+#include "rsu_update.h"
 #include "app_settings.h"
 #include "can_bus.h"
 #include "crash_report.h"
@@ -36,7 +37,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char *TAG = "wifi_debug";
+static const char *TAG = "web_server";
 
 /* How long to try the network before opening our own access point. */
 static const int64_t JOIN_TIMEOUT_US = 20 * 1000 * 1000;
@@ -88,7 +89,7 @@ static esp_netif_t *s_sta_netif = NULL;
 static char s_ssid[33] = "";
 static char s_password[65] = "";
 
-static wifi_debug_status_t s_status;
+static web_server_status_t s_status;
 static portMUX_TYPE s_status_lock = portMUX_INITIALIZER_UNLOCKED;
 
 /* ---- credentials ---------------------------------------------------------- */
@@ -161,14 +162,14 @@ static void forget_credentials(void)
 
 /* ---- status --------------------------------------------------------------- */
 
-static void status_update(void (*change)(wifi_debug_status_t *status))
+static void status_update(void (*change)(web_server_status_t *status))
 {
     portENTER_CRITICAL(&s_status_lock);
     change(&s_status);
     portEXIT_CRITICAL(&s_status_lock);
 }
 
-void wifi_debug_get_status(wifi_debug_status_t *status)
+void web_server_get_status(web_server_status_t *status)
 {
     portENTER_CRITICAL(&s_status_lock);
     *status = s_status;
@@ -325,6 +326,15 @@ progress{width:240px}
 if it does not come up, the next restart goes back to this one.</p>
 </section>
 <section>
+<h2>RSU update <span id="rsuunit" style="font-weight:normal;color:#889"></span></h2>
+<input type="file" id="rsufile" accept=".bin">
+<button id="rsubtn" onclick="rsuUpload()">Install</button>
+<progress id="rsuprogress" max="100" value="0"></progress> <span id="rsuresult"></span>
+<p style="color:#889">rsu_app_signed.bin from the RSU's build, sent
+over the CAN bus. On the ground only: the unit refuses above about 30 kt. If it does
+not answer within a few seconds, switch the RSU off and on.</p>
+</section>
+<section>
 <h2>Device</h2>
 <button onclick="restart()">Restart</button>
 <a href="/coredump" style="color:#8bf">core dump of the last crash</a>
@@ -380,6 +390,32 @@ function upload(){
   x.onerror=()=>res.textContent='upload failed';
   res.textContent='uploading...';
   x.open('POST','/update');x.send(f);
+}
+let rsuTimer=null;
+function rsuShow(a){
+  const r=document.getElementById('rsuresult');
+  document.getElementById('rsuprogress').value=a.percent;
+  document.getElementById('rsuunit').innerHTML=a.unit?
+    mark(a.unit.fresh&&a.unit.state===1,(a.unit.state===0?'bootloader ':'firmware ')+a.unit.fw+
+      (a.unit.fresh?'':' - not heard')):'not heard on the CAN bus';
+  if(a.phase==='idle'){r.textContent='';return;}
+  r.innerHTML=mark(a.phase!=='failed',a.phase+(a.image?' '+a.image:'')+': '+esc(a.message));
+  document.getElementById('rsubtn').disabled=a.busy;
+}
+async function rsuPoll(){
+  clearTimeout(rsuTimer);
+  try{const a=await(await fetch('/rsu')).json();rsuShow(a);rsuTimer=setTimeout(rsuPoll,a.busy?500:3000);}
+  catch(e){rsuTimer=setTimeout(rsuPoll,3000);}
+}
+async function rsuUpload(){
+  const f=document.getElementById('rsufile').files[0],r=document.getElementById('rsuresult');
+  if(!f){r.textContent='choose rsu_app_signed.bin first';return;}
+  if(!confirm('Update the RSU? Airspeed and GPS are lost until it is done.'))return;
+  r.textContent='uploading...';
+  try{const x=await fetch('/rsu/update',{method:'POST',body:f});
+    const t=await x.text();if(!x.ok){r.innerHTML=mark(false,esc(t));return;}}
+  catch(e){r.textContent='upload failed';return;}
+  rsuPoll();
 }
 function restart(){if(confirm('Restart?'))fetch('/restart',{method:'POST'});}
 document.getElementById('host').textContent=location.host;
@@ -581,7 +617,7 @@ function drawCan(c){
       '</td><td>'+m.count+'</td><td>'+(m.count?v:'')+'</td></tr>';
   }
   document.getElementById('can').innerHTML=h;
-  const T={2:'GPS',3:'air data',4:'engine unit'},S=['booting','running','degraded','fault'];
+  const T={2:'GPS',3:'air data',4:'EIU'},S=['booting','running','degraded','fault'];
   document.getElementById('cannodes').innerHTML=c.nodes.length?'nodes: '+c.nodes.map(n=>
     mark(n.fresh&&n.state===1,'#'+n.node+' '+(T[n.type]||'type '+n.type)+' '+(S[n.state]||n.state)+
       ', fw '+n.fw+', up '+n.uptime_s+' s'+(n.fresh?'':' - gone'))).join('   '):'no heartbeats heard';
@@ -622,7 +658,7 @@ async function clearRoute(){
 }
 async function direct(i){await fetch('/route/direct?wpt='+i,{method:'POST'});pollRoute();}
 pollRoute();setInterval(pollRoute,2000);
-pollCan();
+pollCan();rsuPoll();
 poll();status();setInterval(status,3000);
 </script></body></html>
 )html";
@@ -666,8 +702,8 @@ static esp_err_t handle_status(httpd_req_t *req)
 {
     const esp_app_desc_t *app = esp_app_get_description();
 
-    wifi_debug_status_t status;
-    wifi_debug_get_status(&status);
+    web_server_status_t status;
+    web_server_get_status(&status);
 
     char network[96];
 
@@ -1679,6 +1715,90 @@ static esp_err_t handle_update(httpd_req_t *req)
     return ESP_OK;
 }
 
+/* ---- RSU update, over the CAN bus (rsu_update.h) ------------------------- */
+
+static esp_err_t handle_rsu_update(httpd_req_t *req)
+{
+    if(rsu_update_busy())
+        return update_failed(req, "an update of the RSU is "
+                             "already running");
+
+    if(req->content_len == 0 || req->content_len > RSU_UPDATE_MAX_BYTES)
+        return update_failed(req, "not an RSU image: wrong size");
+
+    uint8_t *image = (uint8_t *)heap_caps_malloc(req->content_len,
+                                                 MALLOC_CAP_SPIRAM);
+
+    if(image == NULL)
+        image = (uint8_t *)malloc(req->content_len);
+
+    if(image == NULL)
+        return update_failed(req, "out of memory");
+
+    size_t received = 0;
+    const char *problem = receive_range(req, image, &received,
+                                        req->content_len, false);
+
+    if(problem != NULL)
+    {
+        free(image);
+        return update_failed(req, problem);
+    }
+
+    /* Takes the image over, freeing it whatever happens. */
+    problem = rsu_update_start(image, req->content_len);
+
+    if(problem != NULL)
+        return update_failed(req, problem);
+
+    httpd_resp_sendstr(req, "started");
+    return ESP_OK;
+}
+
+static esp_err_t handle_rsu(httpd_req_t *req)
+{
+    rsu_update_status_t update;
+    rsu_update_get_status(&update);
+
+    can_data_t *can = (can_data_t *)malloc(sizeof(can_data_t));
+
+    if(can == NULL)
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "out of memory");
+
+    can_bus_get(can);
+
+    const can_node_t &node = can->node[3];
+    const bool heard = node.stamp.count > 0;
+    const bool fresh = can_fresh(&node.stamp, esp_timer_get_time(),
+                                 CAN_PERIOD_HEARTBEAT_MS);
+    free(can);
+
+    char message[2 * sizeof(update.message)];
+    json_escape(update.message, message, sizeof(message));
+
+    char unit[96] = "null";
+
+    if(heard)
+        snprintf(unit, sizeof(unit),
+                 "{\"state\":%u,\"fw\":\"%u.%u\",\"fresh\":%s}",
+                 node.state, node.firmware >> 8, node.firmware & 0xFF,
+                 fresh ? "true" : "false");
+
+    char json[512];
+    snprintf(json, sizeof(json),
+             "{\"busy\":%s,\"phase\":\"%s\",\"percent\":%u,"
+             "\"bytes\":%lu,\"image\":\"%s\",\"message\":\"%s\","
+             "\"unit\":%s}",
+             rsu_update_busy() ? "true" : "false",
+             rsu_update_phase_name(update.phase), update.percent,
+             (unsigned long)update.image_bytes, update.image_version,
+             message, unit);
+
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, json);
+}
+
 static esp_err_t handle_restart(httpd_req_t *req)
 {
     ESP_LOGI(TAG, "restart requested from the web page");
@@ -1844,7 +1964,7 @@ static void start_server(void)
     config.stack_size = SERVER_STACK_BYTES;
     config.task_priority = TASK_PRIORITY;
     config.lru_purge_enable = true;
-    config.max_uri_handlers = 20;       /* the default 8 is all taken */
+    config.max_uri_handlers = 24;       /* the default 8 is all taken */
 
     if(httpd_start(&s_server, &config) != ESP_OK)
     {
@@ -1870,6 +1990,8 @@ static void start_server(void)
         { "/touch",    HTTP_GET,  handle_touch,    NULL },
         { "/coredump", HTTP_GET,  handle_coredump, NULL },
         { "/update",   HTTP_POST, handle_update,   NULL },
+        { "/rsu",      HTTP_GET,  handle_rsu,      NULL },
+        { "/rsu/update", HTTP_POST, handle_rsu_update, NULL },
         { "/restart",  HTTP_POST, handle_restart,  NULL },
         { "/wifi",     HTTP_POST, handle_wifi,     NULL },
     };
@@ -1901,7 +2023,7 @@ static void on_event(void *argument, esp_event_base_t base, int32_t id,
     {
         s_attempting = false;
 
-        status_update([](wifi_debug_status_t *status) {
+        status_update([](web_server_status_t *status) {
             status->joined = false;
             status->ip[0] = '\0';
         });
@@ -1914,7 +2036,7 @@ static void on_event(void *argument, esp_event_base_t base, int32_t id,
         snprintf(ip, sizeof(ip), IPSTR, IP2STR(&event->ip_info.ip));
         ESP_LOGI(TAG, "joined, web page at http://%s", ip);
 
-        status_update([](wifi_debug_status_t *status) {
+        status_update([](web_server_status_t *status) {
             status->joined = true;
             status->joining = false;
             strlcpy(status->ip, ip, sizeof(status->ip));
@@ -1979,7 +2101,7 @@ static void configure_station(void)
 
     esp_wifi_set_config(WIFI_IF_STA, &config);
 
-    status_update([](wifi_debug_status_t *status) {
+    status_update([](web_server_status_t *status) {
         strlcpy(status->ssid, s_ssid, sizeof(status->ssid));
         status->joining = (s_ssid[0] != '\0');
         status->joined = false;
@@ -2030,7 +2152,7 @@ static void open_access_point(void)
     ESP_LOGI(TAG, "access point \"%s\"%s, web page at http://192.168.4.1",
              ap_ssid, ap_open ? " (open)" : "");
 
-    status_update([](wifi_debug_status_t *status) {
+    status_update([](web_server_status_t *status) {
         status->access_point = true;
         status->ap_open = ap_open;
         strlcpy(status->ap_ssid, ap_ssid, sizeof(status->ap_ssid));
@@ -2090,7 +2212,7 @@ static void stop(void)
 
     ESP_LOGI(TAG, "off");
 
-    status_update([](wifi_debug_status_t *status) {
+    status_update([](web_server_status_t *status) {
         const bool enabled = status->enabled;
         memset(status, 0, sizeof(*status));
         status->enabled = enabled;
@@ -2112,8 +2234,8 @@ static void keep_joining(void)
     if(s_ssid[0] == '\0')
         return;
 
-    wifi_debug_status_t status;
-    wifi_debug_get_status(&status);
+    web_server_status_t status;
+    web_server_get_status(&status);
 
     const int64_t now = esp_timer_get_time();
 
@@ -2182,7 +2304,7 @@ static void wifi_task(void *argument)
     }
 }
 
-void wifi_debug_set_enabled(bool enabled)
+void web_server_set_enabled(bool enabled)
 {
     s_wanted = enabled;
 
@@ -2194,9 +2316,9 @@ void wifi_debug_set_enabled(bool enabled)
         xTaskNotifyGive(s_task);
 }
 
-void wifi_debug_init(void)
+void web_server_init(void)
 {
-    const BaseType_t created = xTaskCreate(wifi_task, "wifi_debug",
+    const BaseType_t created = xTaskCreate(wifi_task, "web_server",
                                            TASK_STACK_BYTES, NULL,
                                            TASK_PRIORITY, &s_task);
 
@@ -2206,8 +2328,8 @@ void wifi_debug_init(void)
         s_task = NULL;
     }
 
-    if(s_task != NULL && app_settings().wifi_debug)
-        wifi_debug_set_enabled(true);
+    if(s_task != NULL && app_settings().wifi)
+        web_server_set_enabled(true);
     else
         confirm_running_image();    /* got this far: good enough */
 }

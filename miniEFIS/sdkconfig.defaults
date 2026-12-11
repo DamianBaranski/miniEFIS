@@ -99,7 +99,7 @@ CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
 CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
 CONFIG_ESP_COREDUMP_CHECKSUM_CRC32=y
 
-# Updates over Wi-Fi (main/wifi_debug.h). A new image boots on trial
+# Updates over Wi-Fi (main/web_server.h). A new image boots on trial
 # and is rolled back unless it confirms itself, so a broken update
 # cannot leave a unit with no USB connection unreachable.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y

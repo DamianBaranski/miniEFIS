@@ -236,7 +236,7 @@ def self_test():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[1])
-    parser.add_argument("--url", help="the unit's Wi-Fi debug address")
+    parser.add_argument("--url", help="the unit's web page address")
     parser.add_argument("--seconds", type=float, default=40.0)
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()

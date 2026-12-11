@@ -15,7 +15,7 @@
 #include "sensor_readings.h"
 #include "screen_manager.h"
 #include "web_log.h"
-#include "wifi_debug.h"
+#include "web_server.h"
 
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -194,5 +194,5 @@ extern "C" void app_main(void)
      * Last: reaching it is what confirms a newly installed image. Even
      * without the IMU task, since Wi-Fi is how a fix gets installed.
      */
-    wifi_debug_init();
+    web_server_init();
 }

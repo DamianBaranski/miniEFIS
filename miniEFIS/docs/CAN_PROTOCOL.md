@@ -1,11 +1,13 @@
 # MiniEFIS CAN bus protocol
 
-One bus for the EFIS and the boxes that feed it: a GPS, an air data
-unit (differential pressure from the pitot-static system) and a custom
-engine monitoring unit (EMU). Each sensor node broadcasts its own data
-at a fixed rate. The MiniEFIS only receives: it never transmits a data
-frame. There is no master, no polling, no configuration over the bus and
-no alarm messages.
+One bus for the MiniEFIS display unit (DU) and the boxes that feed it:
+the remote sensor unit (RSU: differential pressure from the
+pitot-static system, and a GPS receiver) and a custom engine interface
+unit (EIU). Each sensor node broadcasts its own data at a fixed rate.
+The DU only receives: it never transmits a data frame. The one
+exception is updating the RSU's firmware from the DU's web page, on the
+ground, through the unit's bootloader (section 7). There is no master,
+no polling, no configuration over the bus and no alarm messages.
 
 Each box is set up locally, by its own button, jumper or USB. Limits and
 warnings are decided on the EFIS from the values it receives.
@@ -59,8 +61,8 @@ and work with CAN running.
   500 kbit/s is normally unaffected, but check.
 
 **Receive-only, but not listen-only.** The TWAI controller runs in
-normal mode with no transmit queue. It sends no frames of its own, but
-it still drives the ACK bit for every frame it receives correctly. That
+normal mode. It sends no frames of its own (except during an RSU
+update, section 7), but it still drives the ACK bit for every frame it receives correctly. That
 matters when the EFIS sits on a bus with only one sensor node: without
 an ACK the sender retransmits forever and eventually goes error-passive.
 Listen-only mode would break such a bus. TX must therefore be wired to
@@ -77,7 +79,7 @@ the transceiver, not left open.
   sentinel. Unsigned fields use all ones (`0xFF`, `0xFFFF`,
   `0xFFFFFFFF`). Signed fields use the most negative value (`0x8000`,
   `0x80000000`). Receivers show a sentinel as "no data", never as a
-  number. This lets an engine unit with two CHT probes use the same
+  number. This lets an EIU with two CHT probes use the same
   frame as one with four.
 * **Frame length:** the DLC is always the full length listed. A frame
   with a shorter DLC is discarded.
@@ -102,6 +104,7 @@ most important data goes first:
 | `0x200`-`0x23F` | GPS |
 | `0x300`-`0x33F` | Engine 1. Engine 2 is the same set at `+0x20` (`0x320`...) |
 | `0x700`-`0x70F` | Heartbeats, `0x700 + node` |
+| `0x740`-`0x76F` | Bootloaders: command `0x740 + node`, response `0x750 + node`, image data `0x760 + node` |
 
 The heartbeat range follows the CANopen layout, so ordinary CAN analyser
 tools decode it sensibly.
@@ -110,18 +113,18 @@ tools decode it sensibly.
 
 | Node | Device |
 | --- | --- |
-| 1 | MiniEFIS (receives only, never sends) |
-| 2 | GPS |
-| 3 | Air data unit |
-| 4 | Engine monitoring unit, engine 1 |
-| 5 | Engine monitoring unit, engine 2 |
+| 1 | MiniEFIS display unit, DU (receives only; sends only to update a node's firmware) |
+| 2 | GPS: the RSU with a receiver fitted, or a GPS of its own |
+| 3 | Air data: the remote sensor unit (RSU) |
+| 4 | Engine interface unit (EIU), engine 1 |
+| 5 | Engine interface unit (EIU), engine 2 |
 | 6-15 | Spare |
 
 ## 4. Messages
 
 Offsets are byte offsets in the data field.
 
-### 4.1 Air data unit (node 3)
+### 4.1 Air data, RSU (node 3)
 
 The unit reports raw differential pressure (pitot minus static).
 Airspeed is worked out on the EFIS, which also has the static pressure
@@ -152,7 +155,7 @@ airspeed.
 | 2 | u16 | Relative humidity | 0.01 % |
 | 4 | u32 | Reserved, `0xFFFFFFFF` | - |
 
-### 4.2 GPS (node 2)
+### 4.2 GPS (node 2, the RSU's receiver)
 
 The GPS sends one burst per fix, in this order: `0x200`, `0x201`,
 `0x202`. `0x200` carries no sequence counter because it has no room
@@ -210,7 +213,7 @@ The EFIS may use `0x204` to set its clock.
 It flies a circle or a straight line, can report no fix, and sends the
 heartbeat too.
 
-### 4.3 Engine monitoring unit (node 4, engine 1)
+### 4.3 Engine interface unit, EIU (node 4, engine 1)
 
 For engine 2, add `0x20` to every identifier and use node 5. The layout
 covers up to six cylinders. Channels a given engine doesn't have are
@@ -274,7 +277,7 @@ pilot watches them.
 | 4 | u16 | Fuel used since power-up | 0.1 L |
 | 6 | u16 | Fuel remaining at the current flow (endurance) | 1 min |
 
-`tools/emu_emulator.py` emulates this node, engine 1 or 2, through a
+`tools/eiu_emulator.py` emulates this node, engine 1 or 2, through a
 USB-CAN adapter. A Rotax 912, Lycoming O-320 or IO-540 flies a whole
 flight from a cold start, or holds a set RPM. `--fault` adds low oil
 pressure, a hot cylinder, a broken EGT probe, a dead alternator or low
@@ -287,11 +290,11 @@ fuel.
 | Offset | Type | Field |
 | --- | --- | --- |
 | 0 | u8 | State: 0 booting, 1 running, 2 degraded, 3 fault |
-| 1 | u8 | Device type: 2 GPS, 3 air data, 4 engine unit |
+| 1 | u8 | Device type: 2 GPS, 3 air data, 4 engine (EIU) |
 | 2 | u16 | Firmware version, major.minor as `major << 8 \| minor` |
 | 4 | u32 | Uptime, seconds |
 
-The EFIS lists the nodes it hears on the debug web page and at `GET /can`. A node
+The EFIS lists the nodes it hears on the web page and at `GET /can`. A node
 that misses three heartbeats is shown as gone.
 
 ## 6. Using it on the MiniEFIS
@@ -301,8 +304,8 @@ that misses three heartbeats is shown as gone.
   bench work with no bus attached. It isn't needed for upgrades: see
   section 7.
 * **Driver.** The ESP-IDF TWAI driver in normal mode, on TX GPIO20 and
-  RX GPIO19, with the transmit queue length set to 0 so nothing can be
-  queued (see "Receive-only" above). Its acceptance filter is left
+  RX GPIO19. The transmit queue is used only by an RSU
+  update (section 7). Its acceptance filter is left
   open, and the receive task sorts frames by ID. The receive task runs
   on core 0, at a priority below the IMU task. It only copies values,
   with a timestamp, into a structure guarded by a spinlock, the same
@@ -312,7 +315,7 @@ that misses three heartbeats is shown as gone.
 * **Airspeed.** The EFIS works out IAS and TAS from `0x100`, its own
   static pressure and the OAT. The pitot zero offset is captured from a
   button on the Settings screen, on the ground with no wind, and stored
-  on the EFIS. The air data unit itself needs no configuration.
+  on the EFIS. The RSU itself needs no configuration.
 * **Airspeed into the attitude filter.** TAS feeds `accel_turn_speed_ms`
   (`components/ahrs/include/attitude_filter.h`). The filter can then
   subtract the centripetal acceleration in a turn, so a sustained turn
@@ -326,3 +329,20 @@ that misses three heartbeats is shown as gone.
   after the HSI. Green, amber and red ranges for each value are set on the
   EFIS, and the EFIS raises any warning from them itself. Nothing on the
   bus tells it a value is out of range.
+
+## 7. Updating the RSU
+
+The web page's "RSU update" section (`POST
+/rsu/update`, progress at `GET /rsu`) takes the unit's signed
+application, `rsu_app_signed.bin`, and writes it through the
+unit's CAN bootloader, as `tools/can_flash.py` in
+`../miniEFIS_rsu` does from a PC. The protocol is in that
+project's `docs/BOOTLOADER.md`: Enter, Erase, Write in 1 KB blocks with
+a CRC each, Verify, Run, on `0x743`/`0x753`/`0x763`. The EFIS checks the
+image's header, device type, size and CRC before sending anything.
+
+The unit restarts into its bootloader only below about 30 kt; above
+that it answers Busy and nothing is touched. If its application does
+not answer, switch the unit off and on while the EFIS waits (30 s): the
+bootloader listens for 150 ms after power-up. Airspeed and GPS are lost
+for the few seconds of the update. Code: `main/rsu_update.cpp`.

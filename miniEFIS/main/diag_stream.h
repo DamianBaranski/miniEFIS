@@ -18,8 +18,8 @@
  * barometer, no heading yet - are "nan". The columns are listed in
  * diag_stream.cpp.
  *
- * The same lines can be read over Wi-Fi, from /stream on the Wi-Fi debug
- * web server (wifi_debug.h); tools/sensor_plot.py --url does that.
+ * The same lines can be read over Wi-Fi, from /stream on the Wi-Fi
+ * web server (web_server.h); tools/sensor_plot.py --url does that.
  *
  * A line is about 300 characters, 26 ms of a 115200 baud link, so 20 a
  * second takes about half of it and leaves room for the normal log. The

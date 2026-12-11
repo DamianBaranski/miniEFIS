@@ -11,7 +11,7 @@
 #include "magnetometer.h"
 #include "screen_manager.h"
 #include "sensor_readings.h"
-#include "wifi_debug.h"
+#include "web_server.h"
 
 #include "mag.h"
 
@@ -968,14 +968,14 @@ static void build_mounting(lv_obj_t *screen)
     }
 }
 
-/* ---- Wi-Fi debug ---------------------------------------------------------- */
+/* ---- Wi-Fi ---------------------------------------------------------- */
 
 static lv_obj_t *s_wifi_status = NULL;
 
 static void show_wifi_status(void)
 {
-    wifi_debug_status_t status;
-    wifi_debug_get_status(&status);
+    web_server_status_t status;
+    web_server_get_status(&status);
 
     char text[160];
     uint32_t colour = HINT_COLOUR;
@@ -1017,20 +1017,20 @@ static void update_wifi(lv_timer_t *timer)
         show_wifi_status();
 }
 
-static void on_wifi_debug(lv_event_t *e)
+static void on_wifi(lv_event_t *e)
 {
     const bool enabled =
         lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
 
-    app_settings_set_wifi_debug(enabled);
-    wifi_debug_set_enabled(enabled);
+    app_settings_set_wifi(enabled);
+    web_server_set_enabled(enabled);
     show_wifi_status();
 }
 
 static void build_wifi(lv_obj_t *screen)
 {
-    make_switch_row(screen, "Wi-Fi debug", FONT_LARGE,
-                    app_settings().wifi_debug, on_wifi_debug, NULL);
+    make_switch_row(screen, "Wi-Fi", FONT_LARGE,
+                    app_settings().wifi, on_wifi, NULL);
 
     s_wifi_status = make_text(screen, FONT_BODY, HINT_COLOUR, "");
 
@@ -1179,7 +1179,7 @@ static const char *title_of(int page)
     case PAGE_SCREENS:        return "SCREENS";
     case PAGE_ENGINE:         return "ENGINE";
     case PAGE_MOUNTING:       return "MOUNTING";
-    case PAGE_WIFI:           return "WI-FI DEBUG";
+    case PAGE_WIFI:           return "WI-FI";
     case PAGE_COMPASS:        return "COMPASS";
     case PAGE_CUSTOM:         return "CUSTOM ENGINE";
     case PAGE_CUSTOM_GENERAL: return "CYLINDERS, COOLING";

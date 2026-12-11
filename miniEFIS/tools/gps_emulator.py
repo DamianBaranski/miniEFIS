@@ -18,7 +18,7 @@ optional noise on the position. --gpx flies a GPX file's route instead,
 leg after leg as the MiniEFIS's HSI expects: --offset puts it to one
 side of each leg, --above over the path between the waypoints'
 heights. --fix none emulates a GPS without a fix,
-sending its fields as "not available". The debug page's CAN bus section
+sending its fields as "not available". The web page's CAN bus section
 then shows each message arriving and its values.
 
     pip install python-can
@@ -40,7 +40,7 @@ Adapters:
              serial chip (1a86:7523, /dev/ttyUSB0) in front of the CAN
              controller, spoken to at 2 Mbaud. It doesn't report back
              whether a frame got onto the bus, so sends never fail here
-             even with nothing connected: check the EFIS's debug page.
+             even with nothing connected: check the EFIS's web page.
              Run one instance per adapter: two writing to the same
              serial port interleave their bytes, and the adapter then
              sends frames with one message's ID on another's data, or

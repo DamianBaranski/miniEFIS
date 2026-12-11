@@ -7,6 +7,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
 
 #include <math.h>
@@ -22,6 +23,13 @@ static const int TASK_STACK_BYTES = 4096;
 /* About 80 frames/s on the bus: 32 is 0.4 s of them, ample for the
  * task being held up by Wi-Fi or a flash write. */
 static const uint32_t RX_QUEUE_LENGTH = 32;
+
+/* Frames queued for sending: only ever used while the RSU is
+ * updated (rsu_update.h), a 1 KB block being 128 frames. */
+static const uint32_t TX_QUEUE_LENGTH = 16;
+
+/* Bootloader responses waiting for the update task. */
+static const UBaseType_t BOOT_QUEUE_LENGTH = 8;
 
 /* How long a receive waits, so alerts and statistics get looked at. */
 static const TickType_t RECEIVE_TIMEOUT = pdMS_TO_TICKS(50);
@@ -55,6 +63,13 @@ enum {
     ENGINE_TOTALS       = 0x6,
 
     ID_HEARTBEAT_BASE   = 0x700,
+
+    /* A node's bootloader (the RSU's docs/BOOTLOADER.md):
+     * commands, responses and image data, + node. */
+    ID_BOOT_CMD_BASE    = 0x740,
+    ID_BOOT_RSP_BASE    = 0x750,
+    ID_BOOT_DATA_BASE   = 0x760,
+    ID_BOOT_END         = 0x770,
 };
 
 /* Every message in the protocol is a full 8 bytes. */
@@ -62,6 +77,8 @@ static const uint8_t FRAME_LENGTH = 8;
 
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static can_data_t s_data;
+static QueueHandle_t s_boot_queue = NULL;
+static volatile bool s_running = false;
 
 /* ---- little-endian fields, with the "not available" sentinels ---------- */
 
@@ -283,8 +300,27 @@ static bool decode_heartbeat(uint32_t id, const uint8_t *d, int64_t now_us)
     return true;
 }
 
+/* A bootloader's response, for can_bus_boot_response(). */
+static void pass_boot_response(const twai_message_t &message)
+{
+    if(message.extd || message.rtr || s_boot_queue == NULL ||
+       message.identifier < ID_BOOT_RSP_BASE ||
+       message.identifier >= ID_BOOT_RSP_BASE + CAN_NODES)
+        return;
+
+    can_frame_t frame;
+    frame.id = message.identifier;
+    frame.len = message.data_length_code > 8 ? 8 : message.data_length_code;
+    memset(frame.data, 0, sizeof(frame.data));
+    memcpy(frame.data, message.data, frame.len);
+
+    (void)xQueueSend(s_boot_queue, &frame, 0);  /* nobody asking: dropped */
+}
+
 static void receive(const twai_message_t &message, int64_t now_us)
 {
+    pass_boot_response(message);
+
     portENTER_CRITICAL(&s_lock);
 
     s_data.bus.frames++;
@@ -303,8 +339,13 @@ static void receive(const twai_message_t &message, int64_t now_us)
                             (id - ID_ENGINE_BASE) % ID_ENGINE_STRIDE <= ENGINE_TOTALS) ||
                            (id >= ID_HEARTBEAT_BASE &&
                             id < ID_HEARTBEAT_BASE + CAN_NODES);
+        const bool bootloader = (id >= ID_BOOT_CMD_BASE && id < ID_BOOT_END);
 
-        if(!known)
+        if(bootloader)
+        {
+            /* Any length; the responses went to pass_boot_response(). */
+        }
+        else if(!known)
             s_data.bus.unknown_frames++;
         else if(message.data_length_code != FRAME_LENGTH)
             s_data.bus.bad_length++;
@@ -447,9 +488,9 @@ void can_bus_start(void)
         (gpio_num_t)BOARD_CAN_TX_PIN, (gpio_num_t)BOARD_CAN_RX_PIN,
         TWAI_MODE_NORMAL);
 
-    /* Receive only: nothing can be queued for sending. Normal mode, not
-     * listen-only, so frames are still acknowledged. */
-    general.tx_queue_len = 0;
+    /* Normal mode, not listen-only, so frames are acknowledged. Nothing
+     * is sent but while the RSU is being updated. */
+    general.tx_queue_len = TX_QUEUE_LENGTH;
     general.rx_queue_len = RX_QUEUE_LENGTH;
     general.alerts_enabled = TWAI_ALERT_BUS_ERROR | TWAI_ALERT_BUS_OFF |
                              TWAI_ALERT_BUS_RECOVERED | TWAI_ALERT_ERR_PASS |
@@ -480,6 +521,8 @@ void can_bus_start(void)
      * bus stuck busy. Pulled up it reads as an idle bus instead. */
     gpio_pullup_en((gpio_num_t)BOARD_CAN_RX_PIN);
 
+    s_boot_queue = xQueueCreate(BOOT_QUEUE_LENGTH, sizeof(can_frame_t));
+
     err = twai_start();
 
     if(err != ESP_OK)
@@ -490,6 +533,7 @@ void can_bus_start(void)
     }
 
     set_state(CAN_BUS_RUNNING);
+    s_running = true;
 
     if(xTaskCreatePinnedToCore(can_task, "can", TASK_STACK_BYTES, NULL,
                                TASK_PRIORITY, NULL, TASK_CORE) != pdPASS)
@@ -498,6 +542,7 @@ void can_bus_start(void)
         twai_stop();
         twai_driver_uninstall();
         set_state(CAN_BUS_OFF_DRIVER);
+        s_running = false;
         return;
     }
 
@@ -526,4 +571,39 @@ bool can_fresh(const can_stamp_t *stamp, int64_t now_us, uint32_t period_ms)
         timeout_us = 500000;
 
     return now_us - stamp->rx_us <= timeout_us;
+}
+
+bool can_bus_send(uint32_t id, const uint8_t *data, uint8_t len,
+                  uint32_t timeout_ms)
+{
+    if(!s_running || len > 8 || id > 0x7FF)
+        return false;
+
+    twai_message_t message;
+    memset(&message, 0, sizeof(message));
+    message.identifier = id;
+    message.data_length_code = len;
+    memcpy(message.data, data, len);
+
+    return twai_transmit(&message, pdMS_TO_TICKS(timeout_ms)) == ESP_OK;
+}
+
+void can_bus_send_abandon(void)
+{
+    if(s_running)
+        (void)twai_clear_transmit_queue();
+}
+
+void can_bus_boot_flush(void)
+{
+    if(s_boot_queue != NULL)
+        xQueueReset(s_boot_queue);
+}
+
+bool can_bus_boot_response(can_frame_t *out, uint32_t timeout_ms)
+{
+    if(s_boot_queue == NULL || out == NULL)
+        return false;
+
+    return xQueueReceive(s_boot_queue, out, pdMS_TO_TICKS(timeout_ms)) == pdTRUE;
 }

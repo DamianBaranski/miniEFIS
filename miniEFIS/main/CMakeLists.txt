@@ -1,6 +1,7 @@
 idf_component_register(
     SRCS
         "main.cpp"
+        "rsu_update.cpp"
         "alignment.cpp"
         "app_settings.cpp"
         "can_bus.cpp"
@@ -14,7 +15,7 @@ idf_component_register(
         "engine_limits.cpp"
         "sensor_readings.cpp"
         "web_log.cpp"
-        "wifi_debug.cpp"
+        "web_server.cpp"
 
         "screens/screen_manager.cpp"
         "screens/horizon_screen.cpp"

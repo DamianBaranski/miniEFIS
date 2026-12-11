@@ -1,10 +1,10 @@
-menu "Wi-Fi debug"
+menu "Wi-Fi"
 
     config WIFI_DEBUG_SSID
         string "Network to join"
         default ""
         help
-            The Wi-Fi network the unit joins when Wi-Fi debug is switched
+            The Wi-Fi network the unit joins when Wi-Fi is switched
             on in the settings screen. Can be changed from the web page,
             which keeps its own copy in NVS. Empty: go straight to the
             unit's own access point.

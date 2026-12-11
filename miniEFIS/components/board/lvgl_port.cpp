@@ -172,7 +172,7 @@ void lvgl_port_take_stats(lvgl_port_stats_t *stats)
     portEXIT_CRITICAL(&s_stats_lock);
 }
 
-/* A touch put in from elsewhere - the debug page - in place of the
+/* A touch put in from elsewhere - the web page - in place of the
  * panel's: pressed from start_us for duration_us, moving from (x1, y1)
  * to (x2, y2). Guarded by s_inject_lock. */
 static portMUX_TYPE s_inject_lock = portMUX_INITIALIZER_UNLOCKED;

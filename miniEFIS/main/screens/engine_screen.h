@@ -3,7 +3,7 @@
 #include "lvgl.h"
 
 /*
- * Engine 1's values from the CAN bus engine unit (can_bus.h), coloured
+ * Engine 1's values from the EIU on the CAN bus (can_bus.h), coloured
  * by the limits of the engine picked in settings (engine_limits.h):
  * white in the green range, amber or red outside it.
  *
@@ -19,7 +19,7 @@
  * fuel used and the engine time.
  *
  * A value not sent, or not sent lately, shows as dashes; with nothing
- * from the engine unit at all the screen says so.
+ * from the EIU at all the screen says so.
  *
  * What they show - the EGT and CHT bars, the manifold pressure and which values get the engine screen's eight
  * bars - is set in their menu, opened by a swipe down on either.

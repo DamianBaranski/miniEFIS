@@ -28,7 +28,7 @@ struct Stored
     uint8_t screen;
     uint8_t units;
     uint8_t brightness;
-    uint8_t wifi_debug;     /* was reserved, 0: older blobs read as off */
+    uint8_t wifi;           /* was reserved, 0: older blobs read as off */
     float qnh_pa;
     uint8_t hidden_screens; /* added later: older blobs end before it */
     uint8_t engine_type;    /* in what was padding: 0 in older blobs */
@@ -71,7 +71,7 @@ static void save_now(lv_timer_t *timer)
     stored.screen = s_settings.screen;
     stored.units = (uint8_t)s_settings.units;
     stored.brightness = s_settings.brightness;
-    stored.wifi_debug = s_settings.wifi_debug ? 1 : 0;
+    stored.wifi = s_settings.wifi ? 1 : 0;
     stored.qnh_pa = s_settings.qnh_pa;
     stored.hidden_screens = s_settings.hidden_screens;
     stored.engine_type = s_settings.engine_type;
@@ -137,7 +137,7 @@ void app_settings_init(void)
     s_settings.screen = stored.screen;
     s_settings.units = (stored.units == UNITS_AVIATION) ? UNITS_AVIATION
                                                         : UNITS_METRIC;
-    s_settings.wifi_debug = (stored.wifi_debug == 1);
+    s_settings.wifi = (stored.wifi == 1);
     s_settings.hidden_screens = stored.hidden_screens;
     s_settings.engine_type = stored.engine_type;
     s_settings.engine_flags = stored.engine_flags;
@@ -151,12 +151,12 @@ void app_settings_init(void)
         s_settings.qnh_pa = stored.qnh_pa;
 
     ESP_LOGI(TAG, "screen %u, hidden 0x%02x, %s, QNH %.1f hPa, "
-             "backlight %u%%, Wi-Fi debug %s",
+             "backlight %u%%, Wi-Fi %s",
              (unsigned)s_settings.screen,
              (unsigned)s_settings.hidden_screens,
              s_settings.units == UNITS_AVIATION ? "ft" : "m",
              s_settings.qnh_pa / 100.0f, (unsigned)s_settings.brightness,
-             s_settings.wifi_debug ? "on" : "off");
+             s_settings.wifi ? "on" : "off");
 }
 
 app_settings_t app_settings(void)
@@ -205,12 +205,12 @@ void app_settings_set_brightness(uint8_t percent)
     save_later();
 }
 
-void app_settings_set_wifi_debug(bool enabled)
+void app_settings_set_wifi(bool enabled)
 {
-    if(enabled == s_settings.wifi_debug)
+    if(enabled == s_settings.wifi)
         return;
 
-    s_settings.wifi_debug = enabled;
+    s_settings.wifi = enabled;
     save_later();
 }
 

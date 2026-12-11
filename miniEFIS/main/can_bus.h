@@ -4,14 +4,20 @@
 #include <stdint.h>
 
 /*
- * CAN bus receiver: the air data unit, the GPS and the engine units, as
+ * CAN bus receiver: the remote sensor unit (RSU: air data, and GPS when
+ * fitted), a separate GPS if there is one, and the EIUs, as
  * docs/CAN_PROTOCOL.md describes them.
  *
- * Receive only. A task of its own takes every frame off the bus,
- * decodes it and keeps the latest value of each message here, with the
- * time it arrived; nothing is ever transmitted. The controller still
- * acknowledges the frames it receives, as every CAN node must - a
- * sensor alone on the bus with the EFIS would otherwise resend forever.
+ * A task of its own takes every frame off the bus, decodes it and keeps
+ * the latest value of each message here, with the time it arrived. The
+ * controller acknowledges the frames it receives, as every CAN node
+ * must - a sensor alone on the bus with the EFIS would otherwise resend
+ * forever.
+ *
+ * The EFIS sends nothing in flight. The one exception is updating a
+ * node's firmware through its bootloader (rsu_update.h), on the
+ * ground: can_bus_send() and the bootloader responses below are for
+ * that alone.
  *
  * Values are in the units on the wire (SI: Pa, m/s, deg C, m), scaled.
  * A field the sender marked "not available" is NAN. Whether a message is
@@ -121,7 +127,7 @@ typedef struct {
 typedef struct {
     can_stamp_t stamp;
     uint8_t state;              /* 0 booting, 1 running, 2 degraded, 3 fault */
-    uint8_t device_type;        /* 2 GPS, 3 air data, 4 engine unit */
+    uint8_t device_type;        /* 2 GPS, 3 air data, 4 engine (EIU) */
     uint16_t firmware;          /* major << 8 | minor */
     uint32_t uptime_s;
 } can_node_t;
@@ -179,3 +185,26 @@ void can_bus_get(can_data_t *out);
  * and never less than 500 ms - the protocol's timeout.
  */
 bool can_fresh(const can_stamp_t *stamp, int64_t now_us, uint32_t period_ms);
+
+
+/* ---- sending, for a node's bootloader only (rsu_update.h) ---------- */
+
+typedef struct {
+    uint32_t id;
+    uint8_t len;
+    uint8_t data[8];
+} can_frame_t;
+
+/* Queues a standard data frame, waiting up to timeout_ms for room. False
+ * if the driver is not running or the queue stayed full. */
+bool can_bus_send(uint32_t id, const uint8_t *data, uint8_t len,
+                  uint32_t timeout_ms);
+
+/* Drops whatever is still queued for sending: a node that has gone does
+ * not get stale frames later. */
+void can_bus_send_abandon(void);
+
+/* Bootloader responses (0x750 + node): forgets those waiting, or takes
+ * the next one, waiting up to timeout_ms. */
+void can_bus_boot_flush(void);
+bool can_bus_boot_response(can_frame_t *out, uint32_t timeout_ms);

@@ -74,7 +74,7 @@ static volatile int s_profile = -1;
 
 /* Appends the checksum and newline, then writes the whole line in one
  * call so other tasks' log output cannot split it. A copy goes to the
- * web server (wifi_debug.h), for reading the stream over Wi-Fi. */
+ * web server (web_server.h), for reading the stream over Wi-Fi. */
 static void emit(char *line, size_t used, size_t size)
 {
     uint8_t checksum = 0;

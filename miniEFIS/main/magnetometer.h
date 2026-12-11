@@ -56,7 +56,7 @@ MagCalibrator::Progress magnetometer_calibration_progress(void);
 bool magnetometer_calibration_finish(void);
 
 /*
- * The swing so far, for the Wi-Fi debug page to draw: false, *out
+ * The swing so far, for the web page to draw: false, *out
  * untouched, if no calibration is in progress. Any task; the work is
  * done on a copy, outside the lock the IMU task needs. 6 KB: allocate
  * it, do not put it on a stack.

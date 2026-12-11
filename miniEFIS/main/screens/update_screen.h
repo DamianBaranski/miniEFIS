@@ -4,7 +4,7 @@
 
 /*
  * "Updating firmware" on the display, while an update is received and
- * written over Wi-Fi (wifi_debug.h).
+ * written over Wi-Fi (web_server.h).
  *
  * Not an LVGL screen. Writing flash disturbs anything the panel reads
  * from PSRAM, and the framebuffers are in PSRAM, so the picture jumped

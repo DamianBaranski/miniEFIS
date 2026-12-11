@@ -7,7 +7,7 @@
  * The engine's limits: the green, amber and red ranges the engine
  * screens colour each value by, and their scales.
  *
- * The engine unit on the CAN bus only sends values (docs/CAN_PROTOCOL.md);
+ * The EIU on the CAN bus only sends values (docs/CAN_PROTOCOL.md);
  * whether one is out of range is decided here, on the EFIS. The engine
  * is picked in settings from a few types, or is a custom one whose every
  * scale and limit is set there and kept in NVS. The types' limits are

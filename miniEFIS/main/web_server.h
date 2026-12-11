@@ -3,11 +3,11 @@
 #include <stdbool.h>
 
 /*
- * Wi-Fi debug: the unit's log, and firmware updates, over Wi-Fi instead
+ * Wi-Fi: the unit's log, and firmware updates, over Wi-Fi instead
  * of the USB serial port.
  *
  * Switched on from the settings screen (kept across restarts). It joins
- * the configured network - from menuconfig, "Wi-Fi debug", or as saved
+ * the configured network - from menuconfig, "Wi-Fi", or as saved
  * from the web page - and if that fails within 20 s, or none is set,
  * also opens an access point of its own, "MiniEFIS-XXXX", where the
  * page is at http://192.168.4.1. The settings screen shows the address.
@@ -19,7 +19,7 @@
  * The page shows the log live, from start-up on (web_log.h), and takes
  * a firmware image - build/miniefis.bin - to install into the
  * other OTA slot and restart into. A new image has to come up and, if
- * it was started with Wi-Fi debug on, get its web server running again;
+ * it was started with Wi-Fi on, get its web server running again;
  * one that crashes before that is rolled back by the bootloader on the
  * next restart, so a bad update cannot lock the unit out.
  *
@@ -36,16 +36,16 @@ typedef struct {
     bool access_point;          /* our own access point is up */
     char ap_ssid[33];
     bool ap_open;               /* without a password */
-} wifi_debug_status_t;
+} web_server_status_t;
 
 /*
  * Call at the end of app_main, once everything else is running: getting
  * that far is what marks a newly installed image as good when Wi-Fi
  * debug is off. Starts Wi-Fi if the saved setting says so.
  */
-void wifi_debug_init(void);
+void web_server_init(void);
 
 /* From any task; the work happens in a task of its own. */
-void wifi_debug_set_enabled(bool enabled);
+void web_server_set_enabled(bool enabled);
 
-void wifi_debug_get_status(wifi_debug_status_t *status);
+void web_server_get_status(web_server_status_t *status);

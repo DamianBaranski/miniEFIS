@@ -44,8 +44,8 @@ Compass view ($COMP):
 Opening the port does not restart the device - see SerialLines for why
 that takes care.
 
---url reads the same sentences over Wi-Fi, from the unit's Wi-Fi debug
-web server (main/wifi_debug.h), polling /stream for what is new. The
+--url reads the same sentences over Wi-Fi, from the unit's Wi-Fi
+web server (main/web_server.h), polling /stream for what is new. The
 address is on the unit's settings screen.
 """
 
@@ -204,7 +204,7 @@ class SerialLines:
 
 class HttpLines:
     """
-    Lines from the Wi-Fi debug web server's /stream.
+    Lines from the web server's /stream.
 
     Each reply carries what was written since the position asked for,
     and the position to ask for next. Starting from "end" skips the ten
@@ -769,7 +769,7 @@ def main():
     parser.add_argument("--port", default="/dev/ttyACM0")
     parser.add_argument("--baud", type=int, default=115200)
     parser.add_argument("--url", help="read over Wi-Fi from the unit's "
-                                      "Wi-Fi debug web server instead, "
+                                      "web server instead, "
                                       "e.g. http://192.168.4.1")
     parser.add_argument("--view", choices=("auto", "mag", "compass"),
                         default="auto",

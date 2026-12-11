@@ -53,7 +53,7 @@ esp_err_t lvgl_port_stop(uint32_t timeout_ms);
 const void *lvgl_port_shown_frame(void);
 
 /*
- * A touch as if on the panel, for testing from the debug page: pressed
+ * A touch as if on the panel, for testing from the web page: pressed
  * for duration_ms, moving in a straight line from (x1, y1) to (x2, y2) -
  * a tap when they are the same, a swipe when not. It takes the panel's
  * place while it lasts. Any task.

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-An engine monitoring unit (EMU) on the CAN bus, for testing the MiniEFIS
+An engine interface unit (EIU) on the CAN bus, for testing the MiniEFIS
 without an engine.
 
-Sends what the engine unit (node 4, engine 1; node 5, engine 2) sends
+Sends what the EIU (node 4, engine 1; node 5, engine 2) sends
 in docs/CAN_PROTOCOL.md, through any USB-CAN adapter python-can drives:
 
   0x300 ENGINE_FAST      10 Hz  RPM, manifold, oil and fuel pressure
@@ -30,11 +30,11 @@ O-320 four of each; an IO-540 six.
 hot cylinder, a broken EGT probe, a dead alternator, little fuel.
 
     pip install python-can
-    python3 tools/emu_emulator.py -i seeedstudio -c /dev/ttyUSB0
-    python3 tools/emu_emulator.py -i seeedstudio -c /dev/ttyUSB0 \\
+    python3 tools/eiu_emulator.py -i seeedstudio -c /dev/ttyUSB0
+    python3 tools/eiu_emulator.py -i seeedstudio -c /dev/ttyUSB0 \\
         --profile o320 --fault cht --fault alternator
-    python3 tools/emu_emulator.py --rpm 5000            # socketcan can0
-    python3 tools/emu_emulator.py --time-scale 10       # the flight 10x faster
+    python3 tools/eiu_emulator.py --rpm 5000            # socketcan can0
+    python3 tools/eiu_emulator.py --time-scale 10       # the flight 10x faster
 
 Adapters as for tools/gps_emulator.py, whose notes apply here too - in
 particular, one emulator per adapter: the USB-CAN Analyzer mixes up the
@@ -372,7 +372,7 @@ def heartbeat_frame(uptime_s, faults):
 
 def parse_arguments():
     parser = argparse.ArgumentParser(
-        description="Emulate the MiniEFIS CAN engine monitoring unit "
+        description="Emulate the MiniEFIS CAN engine interface unit "
                     "(node 4, or 5 for engine 2).",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         epilog="faults: " + "; ".join("%s - %s" % item

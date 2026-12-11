@@ -9,7 +9,7 @@
  * The route being flown, kept across restarts, and the guidance along it
  * from the CAN bus GPS (can_bus.h) - for the HSI screen and the web page.
  *
- * The route comes from a GPX file sent to the debug web page. It is
+ * The route comes from a GPX file sent to the web page. It is
  * kept in NVS with the active waypoint, so a restart in flight carries
  * on with the same leg. A task of its own steps the guidance five times
  * a second whatever screen is up, so waypoints are passed and the next

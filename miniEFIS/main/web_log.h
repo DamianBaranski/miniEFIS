@@ -5,7 +5,7 @@
 
 /*
  * Copies of the serial output in memory, for reading over Wi-Fi
- * (wifi_debug.h). Two of them, kept apart:
+ * (web_server.h). Two of them, kept apart:
  *
  *   the log      every ESP_LOGx line, from start-up on, so the boot
  *                log - reset reason, crash summary - is there to read

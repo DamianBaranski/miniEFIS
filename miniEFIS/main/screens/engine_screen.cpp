@@ -269,7 +269,7 @@ static void draw_cell(lv_draw_ctx_t *ctx, const cell_t *cell, float x0,
     }
 }
 
-/* When the engine unit says nothing: at y, over what it hides. */
+/* When the EIU says nothing: at y, over what it hides. */
 static void draw_no_data(lv_draw_ctx_t *ctx, float ox, float oy, float y)
 {
     fast_draw_line(ctx, ox + 120.0f, oy + y, ox + 360.0f, oy + y,
