@@ -1,7 +1,7 @@
 // STM32F1 internal flash, for the bootloader.
 #pragma once
 
-#include "boot_engine.h"
+#include "miniefis/boot_engine.h"
 
 class FlashF1 final : public boot::FlashOps
 {

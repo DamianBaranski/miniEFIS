@@ -10,14 +10,14 @@
 #include <string>
 #include <vector>
 
-#include "boot_engine.h"
-#include "crc32.h"
+#include "miniefis/boot_engine.h"
+#include "miniefis/crc32.h"
 #include "gps.h"
 #include "gps_link.h"
 #include "nmea.h"
-#include "image.h"
+#include "miniefis/image.h"
 #include "pressure.h"
-#include "protocol.h"
+#include "miniefis/protocol.h"
 
 // ---- A very small test harness ----------------------------------------------
 static int g_failures = 0;

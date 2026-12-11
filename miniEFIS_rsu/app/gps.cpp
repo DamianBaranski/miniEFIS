@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-#include "protocol.h"
+#include "miniefis/protocol.h"
 
 namespace gps {
 namespace {

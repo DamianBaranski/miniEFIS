@@ -136,14 +136,17 @@ node. They run under AddressSanitizer and UBSan.
 ```
 app/                application: ADC + DMA sampling, pressure conversion, GPS (USART2 +
                     DMA, NMEA, u-blox set-up), main loop
-bootloader/         bootloader: command engine (portable), F103 flash, main loop
-common/include/     board wiring, protocol packing, image header, CAN, clock
-common/src/         startup and vector table, clock, bxCAN driver, CRC-32, image check
+bootloader/         bootloader: F103 flash, main loop (its command engine is in ../shared)
+common/include/     board wiring, boot request, CAN, clock
+common/src/         startup and vector table, clock, bxCAN driver
 common/linker/      memory map (generated from the CMake options) and sections
 test/               host build and tests of the portable code
 tools/              sign_image.py, can_flash.py, rsu_monitor.py
 third_party/cmsis/  CMSIS core and STM32F1 device headers (Apache-2.0)
 docs/               HARDWARE.md (schematic notes, sensor), BOOTLOADER.md (protocol)
+
+../shared/          shared with the display unit: protocol.h, image header and check,
+                    CRC-32, the bootloader's command engine, the node updater
 ```
 
 ## Where to change things
@@ -154,7 +157,7 @@ docs/               HARDWARE.md (schematic notes, sensor), BOOTLOADER.md (protoc
 | GPS fitted or not, u-blox set-up, fix rate | `GPS_*` in `common/include/board.h` |
 | Baud rates searched, sentences enabled | `app/gps_link.cpp` |
 | Sensor range, transfer function, fault thresholds | `asdx_001pg_5v()`, `app/pressure.h` |
-| Output rate, CAN IDs, node number | `common/include/protocol.h` |
+| Output rate, CAN IDs, node number | `../shared/include/miniefis/protocol.h` (shared with the display unit) |
 | Airspeed above which the bootloader is refused | `ENTER_BOOTLOADER_MAX_PA`, `app/main.cpp` |
 | Bootloader listen window after power-up | `LISTEN_WINDOW_MS`, `bootloader/main.cpp` |
 | Flash split | `BOOTLOADER_SIZE_KB`, `FLASH_SIZE_KB` in `CMakeLists.txt` |

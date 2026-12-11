@@ -31,6 +31,10 @@ set(CAN_CHANNEL can0 CACHE STRING "python-can channel for flash-can")
 
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
+# Code shared with the display unit: protocol, image header, CRC, the
+# bootloader's command engine (../shared).
+set(SHARED_DIR ${CMAKE_CURRENT_LIST_DIR}/../shared)
+
 math(EXPR APP_BASE "0x08000000 + ${BOOTLOADER_SIZE_KB} * 1024" OUTPUT_FORMAT HEXADECIMAL)
 math(EXPR APP_SIZE_KB "${FLASH_SIZE_KB} - ${BOOTLOADER_SIZE_KB}")
 
@@ -57,7 +61,8 @@ target_compile_definitions(mcu_options INTERFACE
 target_include_directories(mcu_options INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/third_party/cmsis/core
     ${CMAKE_CURRENT_LIST_DIR}/third_party/cmsis/device
-    ${CMAKE_CURRENT_LIST_DIR}/common/include)
+    ${CMAKE_CURRENT_LIST_DIR}/common/include
+    ${SHARED_DIR}/include)
 target_link_options(mcu_options INTERFACE
     ${MCU_FLAGS}
     --specs=nano.specs --specs=nosys.specs -nostartfiles
@@ -73,8 +78,8 @@ add_library(common_target STATIC
     common/src/startup.c
     common/src/sysclk.cpp
     common/src/can.cpp
-    common/src/crc32.cpp
-    common/src/image.cpp)
+    ${SHARED_DIR}/src/crc32.cpp
+    ${SHARED_DIR}/src/image.cpp)
 target_link_libraries(common_target PUBLIC mcu_options)
 
 function(firmware_outputs target)

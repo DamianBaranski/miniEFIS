@@ -2,7 +2,7 @@
 // image_size and image_crc are left 0 here and filled in by
 // tools/sign_image.py after the link: an unsigned image never starts.
 
-#include "image.h"
+#include "miniefis/image.h"
 
 #ifndef FW_BUILD
 #define FW_BUILD "dev"

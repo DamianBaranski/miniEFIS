@@ -1,6 +1,6 @@
 add_executable(rsu_bootloader
     main.cpp
-    boot_engine.cpp
+    ${SHARED_DIR}/src/boot_engine.cpp
     flash_f1.cpp)
 target_include_directories(rsu_bootloader PRIVATE ${CMAKE_CURRENT_LIST_DIR})
 target_link_libraries(rsu_bootloader PRIVATE common_target)

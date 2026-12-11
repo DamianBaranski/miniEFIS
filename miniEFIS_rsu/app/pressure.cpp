@@ -1,6 +1,6 @@
 #include "pressure.h"
 
-#include "protocol.h"
+#include "miniefis/protocol.h"
 
 namespace pressure {
 

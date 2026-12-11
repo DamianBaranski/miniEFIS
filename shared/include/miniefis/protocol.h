@@ -1,8 +1,11 @@
-// MiniEFIS CAN bus protocol, the part this unit speaks: air data (node 3),
-// GPS (node 2, when a receiver is fitted), their heartbeats, and the
-// bootloader messages. ../miniEFIS/docs/CAN_PROTOCOL.md
-// is the reference for the bus; docs/BOOTLOADER.md here for the
-// bootloader. Portable: packing only, no hardware.
+// MiniEFIS CAN bus protocol, shared by every unit on the bus: the display
+// unit (DU, ../miniEFIS), the remote sensor unit (RSU, ../miniEFIS_rsu)
+// and the engine interface unit (EIU). Node numbers, identifiers, frame
+// packing and the bootloader messages.
+//
+// ../miniEFIS/docs/CAN_PROTOCOL.md is the reference for the bus;
+// ../miniEFIS_rsu/docs/BOOTLOADER.md for the bootloader. Portable:
+// packing only, no hardware, no allocation.
 #pragma once
 
 #include <stdint.h>
@@ -10,12 +13,17 @@
 
 namespace protocol {
 
-constexpr uint8_t NODE_GPS = 2;
-constexpr uint8_t NODE_AIR_DATA = 3;
+constexpr uint8_t NODE_DISPLAY = 1;    // the DU: receives, sends only to update a node
+constexpr uint8_t NODE_GPS = 2;        // the RSU's receiver, or a GPS of its own
+constexpr uint8_t NODE_AIR_DATA = 3;   // the RSU
+constexpr uint8_t NODE_ENGINE_1 = 4;   // EIU, engine 1
+constexpr uint8_t NODE_ENGINE_2 = 5;   // EIU, engine 2
+constexpr uint8_t NODE_COUNT = 16;     // node numbers 0-15
 
 // Device types, in the heartbeat.
 constexpr uint8_t DEVICE_TYPE_GPS = 2;
 constexpr uint8_t DEVICE_TYPE_AIR_DATA = 3;
+constexpr uint8_t DEVICE_TYPE_ENGINE = 4;
 
 // ---- Data messages ------------------------------------------------------
 constexpr uint16_t ID_DIFF_PRESSURE = 0x100;   // 20 Hz
@@ -25,7 +33,23 @@ constexpr uint16_t ID_GPS_VELOCITY = 0x201;    // } 5-10 Hz
 constexpr uint16_t ID_GPS_ALTITUDE = 0x202;    // }
 constexpr uint16_t ID_GPS_QUALITY = 0x203;     // 1 Hz
 constexpr uint16_t ID_GPS_TIME = 0x204;        // 1 Hz
+
+// Engine 1 at 0x300-0x306, engine 2 the same set at + ENGINE_STRIDE.
+constexpr uint16_t ID_ENGINE_BASE = 0x300;
+constexpr uint16_t ENGINE_STRIDE = 0x20;
+constexpr uint8_t ENGINE_COUNT = 2;
+constexpr uint8_t ENGINE_FAST = 0x0;       // 10 Hz RPM, manifold, oil and fuel pressure
+constexpr uint8_t ENGINE_SLOW = 0x1;       // 2 Hz temperatures, fuel flow, volts
+constexpr uint8_t ENGINE_EGT_1_4 = 0x2;    // 2 Hz
+constexpr uint8_t ENGINE_CHT_1_4 = 0x3;    // 2 Hz
+constexpr uint8_t ENGINE_CYL_5_6 = 0x4;    // 2 Hz
+constexpr uint8_t ENGINE_FUEL = 0x5;       // 1 Hz fuel, battery current, intake
+constexpr uint8_t ENGINE_TOTALS = 0x6;     // 0.2 Hz engine time, fuel used, endurance
+
 constexpr uint16_t ID_HEARTBEAT_BASE = 0x700;  // + node, 1 Hz
+
+// Every data message and heartbeat is a full 8 bytes.
+constexpr uint8_t FRAME_LENGTH = 8;
 
 constexpr uint32_t DIFF_PRESSURE_PERIOD_MS = 50;
 constexpr uint32_t HEARTBEAT_PERIOD_MS = 1000;
@@ -143,6 +167,7 @@ inline void encode_heartbeat(uint8_t out[8], NodeState state, uint8_t device_typ
 constexpr uint16_t ID_BOOT_CMD_BASE = 0x740;   // + node
 constexpr uint16_t ID_BOOT_RSP_BASE = 0x750;   // + node
 constexpr uint16_t ID_BOOT_DATA_BASE = 0x760;  // + node
+constexpr uint16_t ID_BOOT_END = 0x770;        // first identifier past them
 
 constexpr uint16_t boot_cmd_id(uint8_t node) { return (uint16_t)(ID_BOOT_CMD_BASE + node); }
 constexpr uint16_t boot_rsp_id(uint8_t node) { return (uint16_t)(ID_BOOT_RSP_BASE + node); }

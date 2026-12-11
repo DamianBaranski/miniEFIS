@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS
         "main.cpp"
-        "rsu_update.cpp"
+        "node_update.cpp"
         "alignment.cpp"
         "app_settings.cpp"
         "can_bus.cpp"
@@ -32,6 +32,7 @@ idf_component_register(
     REQUIRES
         ahrs
         board
+        miniefis_shared
         driver
         lvgl
         nvs_flash

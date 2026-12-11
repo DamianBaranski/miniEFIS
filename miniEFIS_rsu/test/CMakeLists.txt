@@ -10,20 +10,21 @@ project(rsu_host_tests CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(ROOT ${CMAKE_CURRENT_LIST_DIR}/..)
+set(SHARED_DIR ${ROOT}/../shared)
 
 find_package(Python3 COMPONENTS Interpreter)
 
 add_executable(host_tests
     test_main.cpp
-    ${ROOT}/common/src/crc32.cpp
-    ${ROOT}/common/src/image.cpp
+    ${SHARED_DIR}/src/crc32.cpp
+    ${SHARED_DIR}/src/image.cpp
     ${ROOT}/app/pressure.cpp
     ${ROOT}/app/nmea.cpp
     ${ROOT}/app/gps.cpp
     ${ROOT}/app/gps_link.cpp
-    ${ROOT}/bootloader/boot_engine.cpp)
+    ${SHARED_DIR}/src/boot_engine.cpp)
 target_include_directories(host_tests PRIVATE
-    ${ROOT}/common/include ${ROOT}/app ${ROOT}/bootloader)
+    ${ROOT}/common/include ${SHARED_DIR}/include ${ROOT}/app ${ROOT}/bootloader)
 target_compile_options(host_tests PRIVATE -Wall -Wextra -Wshadow -fsanitize=address,undefined)
 target_link_options(host_tests PRIVATE -fsanitize=address,undefined)
 if(Python3_FOUND)

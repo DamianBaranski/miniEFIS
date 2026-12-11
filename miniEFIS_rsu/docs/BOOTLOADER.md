@@ -2,8 +2,10 @@
 
 The RSU's application is updated over the MiniEFIS CAN bus,
 either from the MiniEFIS's own web page ("RSU update",
-`../miniEFIS/main/rsu_update.cpp`) or from a PC with a USB-CAN
-adapter (`tools/can_flash.py`). Both speak the protocol below. When a PC
+`../shared/src/node_updater.cpp`) or from a PC with a USB-CAN
+adapter (`tools/can_flash.py`). Both speak the protocol below. The
+bootloader's side of it, `../shared/src/boot_engine.cpp`, is portable
+and not tied to this unit: the EIU can use the same. When a PC
 does it, the EFIS ignores the bootloader frames.
 
 ## Flash layout (STM32F103C8, 64 KB)
@@ -19,7 +21,7 @@ the part's real flash size and never uses more than either says.
 
 ## Image header
 
-At offset `0x100` of the application (`common/include/image.h`),
+At offset `0x100` of the application (`../shared/include/miniefis/image.h`),
 little-endian:
 
 | Offset | Type | Field |

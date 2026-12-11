@@ -20,10 +20,10 @@
 #include "gps.h"
 #include "gps_link.h"
 #include "gps_uart.h"
-#include "image.h"
+#include "miniefis/image.h"
 #include "nmea.h"
 #include "pressure.h"
-#include "protocol.h"
+#include "miniefis/protocol.h"
 #include "sysclk.h"
 #include "stm32f1xx.h"
 

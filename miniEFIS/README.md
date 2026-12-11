@@ -561,8 +561,8 @@ the unit is at 192.168.0.124.
 | `/touch?x=X&y=Y[&x2=X&y2=Y][&ms=N]` | GET | A touch as if on the panel, for testing the screens remotely: a tap at (x, y), or with x2, y2 a swipe to there; `ms` is how long the finger is down (default 100; about 300 for a swipe). With `/screenshot.bmp` it drives and checks the menus without anyone at the unit |
 | `/coredump` | GET | The core dump of the last crash as `coredump.elf`, or 404 if none is stored. For `idf.py coredump-info --core coredump.elf` |
 | `/update` | POST | Installs the request body, `build/miniefis.bin`, into the other OTA slot and restarts into it. The response is the result as text. A file that isn't this project's ESP32-S3 application is refused before anything is erased |
-| `/rsu/update` | POST | The body is the RSU's `rsu_app_signed.bin`: checked (header, device, size, CRC), then written over the CAN bus through the unit's bootloader by a task of its own. The response is `started` or why it was refused. See `docs/CAN_PROTOCOL.md` section 7 |
-| `/rsu` | GET | JSON: the RSU update's `busy`, `phase` (idle, waiting, erasing, writing, verifying, starting, done, failed), `percent`, image `bytes` and `image` version, `message`, and the `unit` as its heartbeat says (`state`, `fw`, `fresh`), or null if never heard |
+| `/node/update?node=N` | POST | The body is node N's signed application - for the RSU, node 3, `rsu_app_signed.bin`: checked (header, device, size, CRC), then written over the CAN bus through the node's bootloader by a task of its own. The response is `started` or why it was refused. See `docs/CAN_PROTOCOL.md` section 7 |
+| `/node?node=N` | GET | JSON: node N's update - `node`, `busy`, `phase` (idle, waiting, erasing, writing, verifying, starting, done, failed), `percent`, image `bytes` and `image` version, `message` - and the `unit` as its heartbeat says (`state`, `fw`, `fresh`), or null if never heard |
 | `/restart` | POST | Restarts the unit |
 | `/wifi` | POST | Form fields `ssid` and `password`: saves the network to join and joins it now |
 
@@ -576,8 +576,8 @@ curl -X POST "http://192.168.0.124/route/direct?wpt=2"
 curl -X DELETE http://192.168.0.124/route
 curl -X POST --data-binary @build/miniefis.bin \
      -H "Content-Type: application/octet-stream" http://192.168.0.124/update
-curl --data-binary @rsu_app_signed.bin http://192.168.0.124/rsu/update
-curl http://192.168.0.124/rsu
+curl --data-binary @rsu_app_signed.bin "http://192.168.0.124/node/update?node=3"
+curl "http://192.168.0.124/node?node=3"
 curl -X POST http://192.168.0.124/restart
 curl -o coredump.elf http://192.168.0.124/coredump
 curl -d "ssid=MyNetwork&password=secret" http://192.168.0.124/wifi

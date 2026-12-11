@@ -332,8 +332,8 @@ that misses three heartbeats is shown as gone.
 
 ## 7. Updating the RSU
 
-The web page's "RSU update" section (`POST
-/rsu/update`, progress at `GET /rsu`) takes the unit's signed
+The web page's "RSU update" section (`POST /node/update?node=3`,
+progress at `GET /node?node=3`) takes the unit's signed
 application, `rsu_app_signed.bin`, and writes it through the
 unit's CAN bootloader, as `tools/can_flash.py` in
 `../miniEFIS_rsu` does from a PC. The protocol is in that
@@ -345,4 +345,10 @@ The unit restarts into its bootloader only below about 30 kt; above
 that it answers Busy and nothing is touched. If its application does
 not answer, switch the unit off and on while the EFIS waits (30 s): the
 bootloader listens for 150 ms after power-up. Airspeed and GPS are lost
-for the few seconds of the update. Code: `main/rsu_update.cpp`.
+for the few seconds of the update.
+
+The sequence is `node_update::Updater` in `../shared` (shared code of
+the whole system, host-tested in `../shared/test` against the
+bootloader's own command engine), run by `main/node_update.cpp`. It
+works for any node with that bootloader: the EIU, nodes 4 and 5, once
+it has one.

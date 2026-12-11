@@ -1,8 +1,8 @@
-#include "image.h"
+#include "miniefis/image.h"
 
 #include <string.h>
 
-#include "crc32.h"
+#include "miniefis/crc32.h"
 
 namespace image {
 

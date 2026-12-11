@@ -1,6 +1,7 @@
 #include "can_bus.h"
 
 #include "board_pins.h"
+#include "miniefis/protocol.h"
 
 #include "driver/gpio.h"
 #include "driver/twai.h"
@@ -25,7 +26,7 @@ static const int TASK_STACK_BYTES = 4096;
 static const uint32_t RX_QUEUE_LENGTH = 32;
 
 /* Frames queued for sending: only ever used while the RSU is
- * updated (rsu_update.h), a 1 KB block being 128 frames. */
+ * updated (node_update.h), a 1 KB block being 128 frames. */
 static const uint32_t TX_QUEUE_LENGTH = 16;
 
 /* Bootloader responses waiting for the update task. */
@@ -41,39 +42,32 @@ static const int64_t ERROR_LOG_INTERVAL_US = 10 * 1000 * 1000;
 /* How often the driver's counters and the frame rate are taken. */
 static const int64_t STATISTICS_PERIOD_US = 250 * 1000;
 
-/* The protocol's identifiers (docs/CAN_PROTOCOL.md). */
-enum {
-    ID_DIFF_PRESSURE    = 0x100,
-    ID_OAT              = 0x101,
+/* The protocol's identifiers, from the header every unit shares
+ * (../shared, docs/CAN_PROTOCOL.md). */
+using protocol::ID_DIFF_PRESSURE;
+using protocol::ID_OAT;
+using protocol::ID_GPS_POSITION;
+using protocol::ID_GPS_VELOCITY;
+using protocol::ID_GPS_ALTITUDE;
+using protocol::ID_GPS_QUALITY;
+using protocol::ID_GPS_TIME;
+using protocol::ID_ENGINE_BASE;
+using protocol::ENGINE_STRIDE;
+using protocol::ENGINE_FAST;
+using protocol::ENGINE_SLOW;
+using protocol::ENGINE_EGT_1_4;
+using protocol::ENGINE_CHT_1_4;
+using protocol::ENGINE_CYL_5_6;
+using protocol::ENGINE_FUEL;
+using protocol::ENGINE_TOTALS;
+using protocol::ID_HEARTBEAT_BASE;
+using protocol::ID_BOOT_CMD_BASE;
+using protocol::ID_BOOT_RSP_BASE;
+using protocol::ID_BOOT_END;
+using protocol::FRAME_LENGTH;
 
-    ID_GPS_POSITION     = 0x200,
-    ID_GPS_VELOCITY     = 0x201,
-    ID_GPS_ALTITUDE     = 0x202,
-    ID_GPS_QUALITY      = 0x203,
-    ID_GPS_TIME         = 0x204,
-
-    ID_ENGINE_BASE      = 0x300,
-    ID_ENGINE_STRIDE    = 0x20,     /* engine 2 at 0x320 */
-    ENGINE_FAST         = 0x0,
-    ENGINE_SLOW         = 0x1,
-    ENGINE_EGT_1_4      = 0x2,
-    ENGINE_CHT_1_4      = 0x3,
-    ENGINE_CYL_5_6      = 0x4,
-    ENGINE_FUEL         = 0x5,
-    ENGINE_TOTALS       = 0x6,
-
-    ID_HEARTBEAT_BASE   = 0x700,
-
-    /* A node's bootloader (the RSU's docs/BOOTLOADER.md):
-     * commands, responses and image data, + node. */
-    ID_BOOT_CMD_BASE    = 0x740,
-    ID_BOOT_RSP_BASE    = 0x750,
-    ID_BOOT_DATA_BASE   = 0x760,
-    ID_BOOT_END         = 0x770,
-};
-
-/* Every message in the protocol is a full 8 bytes. */
-static const uint8_t FRAME_LENGTH = 8;
+static_assert(CAN_ENGINES == protocol::ENGINE_COUNT, "engines in can_data_t");
+static_assert(CAN_NODES == protocol::NODE_COUNT, "nodes in can_data_t");
 
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static can_data_t s_data;
@@ -221,13 +215,13 @@ static bool decode_gps(uint32_t id, const uint8_t *d, int64_t now_us)
 static bool decode_engine(uint32_t id, const uint8_t *d, int64_t now_us)
 {
     if(id < ID_ENGINE_BASE ||
-       id >= ID_ENGINE_BASE + CAN_ENGINES * ID_ENGINE_STRIDE)
+       id >= ID_ENGINE_BASE + CAN_ENGINES * ENGINE_STRIDE)
         return false;
 
-    const uint32_t index = (id - ID_ENGINE_BASE) / ID_ENGINE_STRIDE;
+    const uint32_t index = (id - ID_ENGINE_BASE) / ENGINE_STRIDE;
     can_engine_t &engine = s_data.engine[index];
 
-    switch((id - ID_ENGINE_BASE) % ID_ENGINE_STRIDE)
+    switch((id - ID_ENGINE_BASE) % ENGINE_STRIDE)
     {
     case ENGINE_FAST:
         engine.rpm = scaled_u16(&d[0], 1.0f);
@@ -335,8 +329,8 @@ static void receive(const twai_message_t &message, int64_t now_us)
         const bool known = (id >= ID_DIFF_PRESSURE && id <= ID_OAT) ||
                            (id >= ID_GPS_POSITION && id <= ID_GPS_TIME) ||
                            (id >= ID_ENGINE_BASE &&
-                            id < ID_ENGINE_BASE + CAN_ENGINES * ID_ENGINE_STRIDE &&
-                            (id - ID_ENGINE_BASE) % ID_ENGINE_STRIDE <= ENGINE_TOTALS) ||
+                            id < ID_ENGINE_BASE + CAN_ENGINES * ENGINE_STRIDE &&
+                            (id - ID_ENGINE_BASE) % ENGINE_STRIDE <= ENGINE_TOTALS) ||
                            (id >= ID_HEARTBEAT_BASE &&
                             id < ID_HEARTBEAT_BASE + CAN_NODES);
         const bool bootloader = (id >= ID_BOOT_CMD_BASE && id < ID_BOOT_END);
@@ -557,6 +551,16 @@ void can_bus_get(can_data_t *out)
 
     portENTER_CRITICAL(&s_lock);
     *out = s_data;
+    portEXIT_CRITICAL(&s_lock);
+}
+
+void can_bus_get_stats(can_bus_stats_t *out)
+{
+    if(out == NULL)
+        return;
+
+    portENTER_CRITICAL(&s_lock);
+    *out = s_data.bus;
     portEXIT_CRITICAL(&s_lock);
 }
 

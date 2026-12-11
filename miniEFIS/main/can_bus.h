@@ -15,7 +15,7 @@
  * forever.
  *
  * The EFIS sends nothing in flight. The one exception is updating a
- * node's firmware through its bootloader (rsu_update.h), on the
+ * node's firmware through its bootloader (node_update.h), on the
  * ground: can_bus_send() and the bootloader responses below are for
  * that alone.
  *
@@ -179,6 +179,9 @@ void can_bus_start(void);
 /* A consistent copy of everything. Safe from any task. */
 void can_bus_get(can_data_t *out);
 
+/* Only the bus state and counters: a much smaller copy. */
+void can_bus_get_stats(can_bus_stats_t *out);
+
 
 /*
  * Whether a message is current at now_us: it arrived within 3 periods,
@@ -187,7 +190,7 @@ void can_bus_get(can_data_t *out);
 bool can_fresh(const can_stamp_t *stamp, int64_t now_us, uint32_t period_ms);
 
 
-/* ---- sending, for a node's bootloader only (rsu_update.h) ---------- */
+/* ---- sending, for a node's bootloader only (node_update.h) ---------- */
 
 typedef struct {
     uint32_t id;

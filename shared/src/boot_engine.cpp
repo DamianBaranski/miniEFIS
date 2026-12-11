@@ -1,9 +1,9 @@
-#include "boot_engine.h"
+#include "miniefis/boot_engine.h"
 
 #include <string.h>
 
-#include "crc32.h"
-#include "image.h"
+#include "miniefis/crc32.h"
+#include "miniefis/image.h"
 
 namespace boot {
 

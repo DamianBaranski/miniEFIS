@@ -1,5 +1,5 @@
 #include "web_server.h"
-#include "rsu_update.h"
+#include "node_update.h"
 #include "app_settings.h"
 #include "can_bus.h"
 #include "crash_report.h"
@@ -404,7 +404,7 @@ function rsuShow(a){
 }
 async function rsuPoll(){
   clearTimeout(rsuTimer);
-  try{const a=await(await fetch('/rsu')).json();rsuShow(a);rsuTimer=setTimeout(rsuPoll,a.busy?500:3000);}
+  try{const a=await(await fetch('/node?node=3')).json();rsuShow(a);rsuTimer=setTimeout(rsuPoll,a.busy?500:3000);}
   catch(e){rsuTimer=setTimeout(rsuPoll,3000);}
 }
 async function rsuUpload(){
@@ -412,7 +412,7 @@ async function rsuUpload(){
   if(!f){r.textContent='choose rsu_app_signed.bin first';return;}
   if(!confirm('Update the RSU? Airspeed and GPS are lost until it is done.'))return;
   r.textContent='uploading...';
-  try{const x=await fetch('/rsu/update',{method:'POST',body:f});
+  try{const x=await fetch('/node/update?node=3',{method:'POST',body:f});
     const t=await x.text();if(!x.ok){r.innerHTML=mark(false,esc(t));return;}}
   catch(e){r.textContent='upload failed';return;}
   rsuPoll();
@@ -1715,16 +1715,39 @@ static esp_err_t handle_update(httpd_req_t *req)
     return ESP_OK;
 }
 
-/* ---- RSU update, over the CAN bus (rsu_update.h) ------------------------- */
+/* ---- a node's firmware, over the CAN bus (node_update.h) ----------------- */
 
-static esp_err_t handle_rsu_update(httpd_req_t *req)
+/* The `node` query parameter: a node that can be updated, or 0. */
+static uint8_t query_node(httpd_req_t *req)
 {
-    if(rsu_update_busy())
-        return update_failed(req, "an update of the RSU is "
-                             "already running");
+    char query[32];
+    char value[8];
 
-    if(req->content_len == 0 || req->content_len > RSU_UPDATE_MAX_BYTES)
-        return update_failed(req, "not an RSU image: wrong size");
+    if(httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK ||
+       httpd_query_key_value(query, "node", value, sizeof(value)) != ESP_OK)
+        return 0;
+
+    const int node = atoi(value);
+
+    if(node <= 0 || node >= CAN_NODES || node_update_device_type((uint8_t)node) == 0)
+        return 0;
+
+    return (uint8_t)node;
+}
+
+static esp_err_t handle_node_update(httpd_req_t *req)
+{
+    const uint8_t node = query_node(req);
+
+    if(node == 0)
+        return update_failed(req, "give ?node= of a node with a bootloader "
+                             "(3 for the RSU)");
+
+    if(node_update_busy())
+        return update_failed(req, "an update is already running");
+
+    if(req->content_len == 0 || req->content_len > NODE_UPDATE_MAX_BYTES)
+        return update_failed(req, "not a node's image: wrong size");
 
     uint8_t *image = (uint8_t *)heap_caps_malloc(req->content_len,
                                                  MALLOC_CAP_SPIRAM);
@@ -1746,7 +1769,7 @@ static esp_err_t handle_rsu_update(httpd_req_t *req)
     }
 
     /* Takes the image over, freeing it whatever happens. */
-    problem = rsu_update_start(image, req->content_len);
+    problem = node_update_start(node, image, req->content_len);
 
     if(problem != NULL)
         return update_failed(req, problem);
@@ -1755,10 +1778,23 @@ static esp_err_t handle_rsu_update(httpd_req_t *req)
     return ESP_OK;
 }
 
-static esp_err_t handle_rsu(httpd_req_t *req)
+static esp_err_t handle_node(httpd_req_t *req)
 {
-    rsu_update_status_t update;
-    rsu_update_get_status(&update);
+    const uint8_t node = query_node(req);
+
+    if(node == 0)
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                   "give ?node= of a node with a bootloader");
+
+    node_update_status_t update;
+    node_update_get_status(&update);
+
+    /* The last update was another node's: nothing to say about this one. */
+    if(update.node != node)
+    {
+        memset(&update, 0, sizeof(update));
+        update.phase = node_update::Phase::Idle;
+    }
 
     can_data_t *can = (can_data_t *)malloc(sizeof(can_data_t));
 
@@ -1768,30 +1804,30 @@ static esp_err_t handle_rsu(httpd_req_t *req)
 
     can_bus_get(can);
 
-    const can_node_t &node = can->node[3];
-    const bool heard = node.stamp.count > 0;
-    const bool fresh = can_fresh(&node.stamp, esp_timer_get_time(),
-                                 CAN_PERIOD_HEARTBEAT_MS);
+    const can_node_t heard = can->node[node];
     free(can);
+
+    const bool fresh = can_fresh(&heard.stamp, esp_timer_get_time(),
+                                 CAN_PERIOD_HEARTBEAT_MS);
 
     char message[2 * sizeof(update.message)];
     json_escape(update.message, message, sizeof(message));
 
     char unit[96] = "null";
 
-    if(heard)
+    if(heard.stamp.count > 0)
         snprintf(unit, sizeof(unit),
                  "{\"state\":%u,\"fw\":\"%u.%u\",\"fresh\":%s}",
-                 node.state, node.firmware >> 8, node.firmware & 0xFF,
+                 heard.state, heard.firmware >> 8, heard.firmware & 0xFF,
                  fresh ? "true" : "false");
 
     char json[512];
     snprintf(json, sizeof(json),
-             "{\"busy\":%s,\"phase\":\"%s\",\"percent\":%u,"
+             "{\"node\":%u,\"busy\":%s,\"phase\":\"%s\",\"percent\":%u,"
              "\"bytes\":%lu,\"image\":\"%s\",\"message\":\"%s\","
              "\"unit\":%s}",
-             rsu_update_busy() ? "true" : "false",
-             rsu_update_phase_name(update.phase), update.percent,
+             node, update.busy ? "true" : "false",
+             node_update::phase_name(update.phase), update.percent,
              (unsigned long)update.image_bytes, update.image_version,
              message, unit);
 
@@ -1990,8 +2026,8 @@ static void start_server(void)
         { "/touch",    HTTP_GET,  handle_touch,    NULL },
         { "/coredump", HTTP_GET,  handle_coredump, NULL },
         { "/update",   HTTP_POST, handle_update,   NULL },
-        { "/rsu",      HTTP_GET,  handle_rsu,      NULL },
-        { "/rsu/update", HTTP_POST, handle_rsu_update, NULL },
+        { "/node",     HTTP_GET,  handle_node,     NULL },
+        { "/node/update", HTTP_POST, handle_node_update, NULL },
         { "/restart",  HTTP_POST, handle_restart,  NULL },
         { "/wifi",     HTTP_POST, handle_wifi,     NULL },
     };

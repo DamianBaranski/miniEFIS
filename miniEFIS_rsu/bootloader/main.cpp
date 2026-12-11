@@ -6,13 +6,13 @@
 // broken can still be caught by a host sending Enter while it powers up,
 // and then starts the application. docs/BOOTLOADER.md has the protocol.
 
-#include "boot_engine.h"
+#include "miniefis/boot_engine.h"
 #include "boot_request.h"
 #include "board.h"
 #include "can.h"
 #include "flash_f1.h"
-#include "image.h"
-#include "protocol.h"
+#include "miniefis/image.h"
+#include "miniefis/protocol.h"
 #include "sysclk.h"
 #include "stm32f1xx.h"
 

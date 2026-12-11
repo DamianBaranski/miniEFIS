@@ -4,7 +4,7 @@ Fill in the application image header (size and CRC-32) so the bootloader
 accepts the image, and build the combined bootloader + application hex for
 SWD flashing.
 
-The header sits at offset 0x100 (common/include/image.h):
+The header sits at offset 0x100 (../shared/include/miniefis/image.h):
 
     u32 magic "MEFS", u16 header version, u8 device type, u8 reserved,
     u32 image size, u32 image CRC-32, u8 major, minor, patch, reserved,
