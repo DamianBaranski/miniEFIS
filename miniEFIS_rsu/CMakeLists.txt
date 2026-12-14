@@ -13,7 +13,7 @@ if(NOT CMAKE_TOOLCHAIN_FILE)
         CACHE FILEPATH "Cross toolchain")
 endif()
 
-project(miniefis_rsu VERSION 0.1.0 LANGUAGES C CXX ASM)
+project(miniefis_rsu VERSION 0.2.0 LANGUAGES C CXX ASM)
 
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE MinSizeRel CACHE STRING "Build type" FORCE)
