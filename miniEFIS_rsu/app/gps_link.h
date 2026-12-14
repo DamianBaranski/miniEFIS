@@ -4,7 +4,8 @@
 // The link looks for valid NMEA at each baud rate in turn. Once it hears
 // the receiver, and if asked to set up a u-blox, it sends it to 115200
 // baud, the fix rate from board.h, and only the sentences the node uses
-// (GGA, RMC, GSA, GST), in both u-blox dialects: the legacy CFG-PRT,
+// (GGA, RMC, GSA, GST) plus UBX NAV-PVT (ubx.h, u-blox 7 and later), in
+// both u-blox dialects: the legacy CFG-PRT,
 // CFG-RATE and CFG-MSG for the M6 to M8, CFG-VALSET for the M9 and M10.
 // Each part ignores the other's messages. Nothing is saved in the
 // receiver: after its power is cycled it is found again at its default

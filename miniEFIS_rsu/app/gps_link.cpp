@@ -38,6 +38,12 @@ constexpr Output OUTPUTS[] = {
 
 constexpr uint32_t KEY_UART1_BAUDRATE = 0x40520001;  // U4
 constexpr uint32_t KEY_RATE_MEAS = 0x30210001;       // U2, ms
+constexpr uint32_t KEY_UART1OUTPROT_UBX = 0x10740001; // L
+constexpr uint32_t KEY_MSGOUT_NAV_PVT_UART1 = 0x20910007;  // U1
+
+// UBX NAV-PVT (ubx.h), for CFG-MSG; a u-blox 6 has none and refuses it.
+constexpr uint8_t CLS_NAV = 0x01;
+constexpr uint8_t ID_NAV_PVT = 0x07;
 
 class Writer {
 public:
@@ -173,7 +179,7 @@ void Link::step_configuration(uint32_t now_ms)
         prt.u32(0x000008D0);  // 8N1
         prt.u32(TARGET_BAUD);
         prt.u16(0x0003);      // in: UBX, NMEA
-        prt.u16(0x0002);      // out: NMEA
+        prt.u16(0x0003);      // out: UBX (NAV-PVT), NMEA
         prt.u16(0);
         prt.u16(0);
         n += ubx_message(&buf[n], CLS_CFG, ID_CFG_PRT, payload, (uint16_t)prt.length());
@@ -220,6 +226,8 @@ void Link::step_configuration(uint32_t now_ms)
             const uint8_t msg[3] = {CLS_NMEA, o.nmea_id, (uint8_t)(o.on ? 1 : 0)};
             n += ubx_message(&buf[n], CLS_CFG, ID_CFG_MSG, msg, 3);
         }
+        const uint8_t pvt[3] = {CLS_NAV, ID_NAV_PVT, 1};   // every fix
+        n += ubx_message(&buf[n], CLS_CFG, ID_CFG_MSG, pvt, 3);
 
         Writer val(payload);
         valset_header(val);
@@ -230,6 +238,10 @@ void Link::step_configuration(uint32_t now_ms)
             val.u32(o.key);
             val.u8(o.on ? 1 : 0);
         }
+        val.u32(KEY_UART1OUTPROT_UBX);
+        val.u8(1);
+        val.u32(KEY_MSGOUT_NAV_PVT_UART1);
+        val.u8(1);
         n += ubx_message(&buf[n], CLS_CFG, ID_CFG_VALSET, payload, (uint16_t)val.length());
 
         m_port.write(buf, n);

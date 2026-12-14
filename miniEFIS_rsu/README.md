@@ -24,19 +24,23 @@ With a GPS receiver fitted (`GPS_FITTED` in `board.h`), as section 4.2:
 | ID | Rate | Content |
 | --- | --- | --- |
 | `0x200` GPS_POSITION | per fix, 5 Hz | latitude, longitude, 1e-7 deg |
-| `0x201` GPS_VELOCITY | per fix | ground speed, true track, vertical velocity (always "not available": NMEA has none), fix sequence, fix type |
+| `0x201` GPS_VELOCITY | per fix | ground speed, true track, vertical velocity (from NAV-PVT; "not available" from NMEA alone), fix sequence, fix type |
 | `0x202` GPS_ALTITUDE | per fix | altitude MSL, geoid separation, fix sequence |
-| `0x203` GPS_QUALITY | 1 Hz | satellites, HDOP, horizontal and vertical accuracy (from GST), speed accuracy (always "not available") |
-| `0x204` GPS_TIME | 1 Hz | UTC and milliseconds; flags "time valid" and "date valid" only with a fix, "leap seconds known" never (NMEA does not say) |
+| `0x203` GPS_QUALITY | 1 Hz | satellites, HDOP, horizontal and vertical accuracy (NAV-PVT, or GST), speed accuracy (NAV-PVT; "not available" from NMEA) |
+| `0x204` GPS_TIME | 1 Hz | UTC and milliseconds; flags "time valid" and "date valid" only with a fix, "leap seconds known" when NAV-PVT says the time is fully resolved (never from NMEA) |
 | `0x702` HEARTBEAT | 1 Hz | the GPS node's: running with a 3D fix, degraded without one, fault when the receiver is silent; device type 2 |
 
-The three per-fix frames go out in that order as soon as a fix's GGA and
-RMC have both arrived. Without a fix they still go out, with fix type 0
-and the values as "not available"; with the receiver silent, nothing but
-the heartbeat does. The receiver is any NMEA one at 3.3 V; the baud rate
-is found by itself. A u-blox (M6 to M10) is set up at each start for
-115200 baud, 5 fixes a second and only GGA, RMC, GSA and GST
-(`GPS_SETUP_UBLOX`); others send at their own rate, often 1 Hz, below the
+The three per-fix frames go out in that order as soon as a fix is
+complete: with a u-blox, at each UBX NAV-PVT, which carries the whole
+fix including the vertical velocity and speed accuracy NMEA lacks;
+otherwise when its GGA and RMC have both arrived. Without a fix they
+still go out, with fix type 0 and the values as "not available"; with
+the receiver silent, nothing but the heartbeat does. The receiver is any
+NMEA one at 3.3 V; the baud rate is found by itself. A u-blox (M6 to
+M10) is set up at each start for 115200 baud, 5 fixes a second, only
+GGA, RMC, GSA and GST, and NAV-PVT (`GPS_SETUP_UBLOX`). A u-blox 6 has
+no NAV-PVT and stays on NMEA; if NAV-PVT stops, NMEA takes over after
+two fixes. Others send at their own rate, often 1 Hz, below the
 protocol's 5-10 Hz. The bootloader is also refused above about 30 kt of
 GPS ground speed.
 
@@ -120,8 +124,11 @@ cmake -B build-host test && cmake --build build-host && ctest --test-dir build-h
 ```
 
 They check the CRC against zlib, the frame layouts, NMEA parsing (the
-checksum, GGA, RMC, GSA, GST, both hemispheres, empty fields), the GPS
-node's fixes and frames with and without a fix, the u-blox set-up and
+checksum, GGA, RMC, GSA, GST, both hemispheres, empty fields), UBX
+framing among NMEA and NAV-PVT (fix types, vertical velocity, speed
+accuracy, a negative nanosecond, the leap seconds flag, taking over from
+NMEA and handing back), the GPS node's fixes and frames with and without
+a fix, the u-blox set-up and
 the baud rate search, the pressure
 conversion (transfer function, ratiometric supply, wiring and supply
 faults, over range, the sentinel), the image check, that
@@ -135,7 +142,7 @@ node. They run under AddressSanitizer and UBSan.
 
 ```
 app/                application: ADC + DMA sampling, pressure conversion, GPS (USART2 +
-                    DMA, NMEA, u-blox set-up), main loop
+                    DMA, NMEA, UBX NAV-PVT, u-blox set-up), main loop
 bootloader/         bootloader: F103 flash, main loop (its command engine is in ../shared)
 common/include/     board wiring, boot request, CAN, clock
 common/src/         startup and vector table, clock, bxCAN driver
@@ -171,8 +178,5 @@ docs/               HARDWARE.md (schematic notes, sensor), BOOTLOADER.md (protoc
   BMP388 on I2C) and a message for it would need adding to the protocol.
 * **The MiniEFIS protocol document** names other sensors for the RSU's
   air data (section 4.1).
-* **GPS vertical velocity and speed accuracy** are sent as "not
-  available": NMEA does not carry them. UBX NAV-PVT from a u-blox does,
-  and would fill them.
 * Nothing has run on hardware yet: the host tests cover the portable
   code, the drivers (clock, CAN, ADC, flash, GPS UART) are untested.

@@ -15,6 +15,7 @@
 #include "gps.h"
 #include "gps_link.h"
 #include "nmea.h"
+#include "ubx.h"
 #include "miniefis/image.h"
 #include "pressure.h"
 #include "miniefis/protocol.h"
@@ -835,8 +836,18 @@ TEST(gps_link_finds_and_sets_up_a_ublox)
     link.update(t + 21 + gps::Link::SETTLE_MS);
     CHECK(port.writes.size() == 2);
     const auto ids = ubx_ids(port.writes[1]);
-    CHECK(ids.size() == 9 && ids.front() == 0x0608 && ids.back() == 0x068A);
+    CHECK(ids.size() == 10 && ids.front() == 0x0608 && ids.back() == 0x068A);
     CHECK(get_u16(&port.writes[1][6]) == 200);  // 5 Hz
+    // NAV-PVT switched on, CFG-MSG 01 07 rate 1, after the seven NMEA ones.
+    {
+        size_t i = 0;
+        for(int k = 0; k < 8; k++)
+            i += 8 + get_u16(&port.writes[1][i + 4]);
+        const uint8_t *pvt = &port.writes[1][i + 6];
+        CHECK(port.writes[1][i + 3] == 0x01 && pvt[0] == 0x01 && pvt[1] == 0x07 && pvt[2] == 1);
+    }
+    // And UBX out on the port, NMEA too.
+    CHECK(get_u16(&port.writes[0][6 + 14]) == 0x0003);
     link.update(t + 22 + gps::Link::SETTLE_MS);
     CHECK(link.receiving());
 
@@ -880,6 +891,191 @@ TEST(gps_link_gives_up_on_a_receiver_that_is_not_a_ublox)
         }
     }
     CHECK(port.writes.size() == 4);
+}
+
+// ---- UBX NAV-PVT -----------------------------------------------------------------------
+struct Pvt {
+    uint8_t fix_type = 3;
+    uint8_t flags = 0x01;        // gnssFixOK
+    uint8_t valid = 0x07;        // date, time, fully resolved
+    uint16_t year = 2026;
+    uint8_t month = 12, day = 11, hour = 9, minute = 30, second = 5;
+    int32_t nano = 0;
+    int32_t lat = 521657022, lon = 209671020;
+    int32_t height = 333900, msl = 300000;
+    uint32_t hacc = 1250, vacc = 3100, sacc = 180;
+    int32_t vel_d = -2340;       // climbing 2.34 m/s
+    int32_t gspeed = 33000;
+    int32_t head = 9250000;      // 92.5 deg
+    uint8_t sats = 12;
+};
+
+static std::vector<uint8_t> nav_pvt_payload(const Pvt &v)
+{
+    std::vector<uint8_t> p(92, 0);
+    put_u32(&p[0], 123456);
+    put_u16(&p[4], v.year);
+    p[6] = v.month; p[7] = v.day; p[8] = v.hour; p[9] = v.minute; p[10] = v.second;
+    p[11] = v.valid;
+    put_u32(&p[16], (uint32_t)v.nano);
+    p[20] = v.fix_type;
+    p[21] = v.flags;
+    p[23] = v.sats;
+    put_u32(&p[24], (uint32_t)v.lon);
+    put_u32(&p[28], (uint32_t)v.lat);
+    put_u32(&p[32], (uint32_t)v.height);
+    put_u32(&p[36], (uint32_t)v.msl);
+    put_u32(&p[40], v.hacc);
+    put_u32(&p[44], v.vacc);
+    put_u32(&p[56], (uint32_t)v.vel_d);
+    put_u32(&p[60], (uint32_t)v.gspeed);
+    put_u32(&p[64], (uint32_t)v.head);
+    put_u32(&p[68], v.sacc);
+    put_u16(&p[76], 150);
+    return p;
+}
+
+static std::vector<uint8_t> nav_pvt_frame(const Pvt &v)
+{
+    const auto p = nav_pvt_payload(v);
+    std::vector<uint8_t> f(p.size() + 8);
+    gps::ubx_message(f.data(), 0x01, 0x07, p.data(), (uint16_t)p.size());
+    return f;
+}
+
+static bool feed_pvt(gps::Receiver &r, const Pvt &v)
+{
+    const auto p = nav_pvt_payload(v);
+    ubx::NavPvt pvt;
+    CHECK(ubx::parse_nav_pvt(p.data(), (uint16_t)p.size(), pvt));
+    return r.on_nav_pvt(pvt);
+}
+
+TEST(ubx_assembler_among_nmea)
+{
+    // NMEA, a NAV-PVT, NMEA again, all on one line: each assembler finds its own.
+    std::vector<uint8_t> line;
+    const std::string gga = nmea_line("GNGGA,093005.00,5209.94213,N,02058.02612,E,1,12,0.62,300.0,M,33.9,M,,");
+    line.insert(line.end(), gga.begin(), gga.end());
+    const auto frame = nav_pvt_frame(Pvt{});
+    line.insert(line.end(), frame.begin(), frame.end());
+    line.insert(line.end(), gga.begin(), gga.end());
+
+    nmea::Assembler text;
+    ubx::Assembler binary;
+    int sentences = 0, frames = 0;
+    for(uint8_t b : line)
+    {
+        if(binary.feed(b))
+        {
+            frames++;
+            CHECK(binary.cls() == 0x01 && binary.id() == 0x07 && binary.length() == 92);
+        }
+        if(text.feed(b))
+            sentences++;
+    }
+    CHECK(sentences == 2 && frames == 1);
+
+    // A damaged checksum is refused; the next good frame is still found.
+    auto bad = frame;
+    bad[50] ^= 0x10;
+    ubx::Assembler a;
+    int ok = 0;
+    for(uint8_t b : bad)
+        ok += a.feed(b);
+    for(uint8_t b : frame)
+        ok += a.feed(b);
+    CHECK(ok == 1 && a.rejected() == 1);
+
+    // Longer than kept: skipped, and the stream stays in step.
+    std::vector<uint8_t> big(300, 0xB5), out(308);
+    gps::ubx_message(out.data(), 0x0A, 0x04, big.data(), 300);
+    ubx::Assembler s;
+    ok = 0;
+    for(uint8_t b : out)
+        ok += s.feed(b);
+    for(uint8_t b : frame)
+        ok += s.feed(b);
+    CHECK(ok == 1 && s.accepted() == 2 && s.cls() == 0x01);
+}
+
+TEST(nav_pvt_fix_and_frames)
+{
+    gps::Receiver r;
+    // HDOP from the GGA before it.
+    feed(r, "GNGGA,093004.80,5209.94213,N,02058.02612,E,1,12,0.62,300.0,M,33.9,M,,");
+    CHECK(feed_pvt(r, Pvt{}));
+    const gps::Fix &f = r.fix();
+    CHECK(r.from_ubx());
+    CHECK(f.fix_type == FIX_3D && f.position_valid && f.lat_e7 == 521657022);
+    CHECK(f.speed_cms == 3300 && f.track_cdeg == 9250);
+    CHECK(f.altitude_mm == 300000 && f.geoid_dm == 339);
+    CHECK(f.hdop_valid && f.hdop_dt == 6);
+    CHECK(f.hacc_cm == 125 && f.vacc_cm == 310);
+    CHECK(f.climb_valid && f.climb_cms == 234);
+    CHECK(f.sacc_valid && f.sacc_cms == 18);
+    CHECK(f.date_valid && f.utc_s == 1796981405u && f.utc_ms == 0 && f.leap_known);
+
+    gps::Frame b[3];
+    gps::Receiver::burst(f, 9, b);
+    CHECK((int16_t)get_u16(&b[1].data[4]) == 234);   // vertical velocity, no longer n/a
+    gps::Frame q;
+    gps::Receiver::quality(f, q);
+    CHECK(get_u16(&q.data[6]) == 18);                 // speed accuracy
+    gps::Frame t;
+    gps::Receiver::time(f, t);
+    CHECK(t.data[6] == (TIME_VALID | DATE_VALID | LEAP_SECONDS_KNOWN));
+
+    // Negative nano: 09:30:05 less 0.25 s.
+    Pvt early;
+    early.nano = -250000000;
+    feed_pvt(r, early);
+    CHECK(r.fix().utc_s == 1796981404u && r.fix().utc_ms == 750);
+
+    // Not fully resolved yet: the leap seconds flag stays off.
+    Pvt unresolved;
+    unresolved.valid = 0x03;
+    feed_pvt(r, unresolved);
+    gps::Receiver::time(r.fix(), t);
+    CHECK(t.data[6] == (TIME_VALID | DATE_VALID));
+}
+
+TEST(nav_pvt_fix_types)
+{
+    auto type = [](uint8_t fix_type, uint8_t flags) {
+        gps::Receiver r;
+        Pvt v;
+        v.fix_type = fix_type;
+        v.flags = flags;
+        feed_pvt(r, v);
+        return r.fix();
+    };
+    CHECK(type(3, 0x01).fix_type == FIX_3D);
+    CHECK(type(3, 0x03).fix_type == FIX_3D_DGPS);
+    CHECK(type(3, 0x81).fix_type == FIX_RTK);        // carrier phase fixed
+    CHECK(type(4, 0x01).fix_type == FIX_3D);         // GNSS + dead reckoning
+    CHECK(type(2, 0x01).fix_type == FIX_2D && !type(2, 0x01).climb_valid);
+    const gps::Fix none = type(3, 0x00);             // gnssFixOK clear
+    CHECK(none.fix_type == FIX_NONE && !none.position_valid && !none.climb_valid);
+    CHECK(type(1, 0x01).fix_type == FIX_NONE);       // dead reckoning alone
+    CHECK(type(5, 0x01).fix_type == FIX_NONE);       // time only
+}
+
+TEST(nav_pvt_takes_over_from_nmea_and_back)
+{
+    gps::Receiver r;
+    auto pair = [&](const char *t) {
+        feed(r, std::string("GNRMC,") + t + ",A,5209.94213,N,02058.02612,E,64.150,92.50,111226,,,A,V");
+        return feed(r, std::string("GNGGA,") + t + ",5209.94213,N,02058.02612,E,1,12,0.62,300.0,M,33.9,M,,");
+    };
+    CHECK(pair("093005.00"));          // NMEA alone: its pairs are fixes
+    CHECK(!r.from_ubx());
+    CHECK(feed_pvt(r, Pvt{}));
+    CHECK(!pair("093005.20"));         // NAV-PVT coming: the pairs are not
+    CHECK(!pair("093005.40"));
+    CHECK(r.fix().climb_valid);        // still NAV-PVT's
+    CHECK(pair("093005.60"));          // it stopped: NMEA again
+    CHECK(!r.from_ubx() && !r.fix().climb_valid);
 }
 
 TEST(gps_link_without_setup_only_searches)

@@ -14,6 +14,7 @@ add_executable(rsu_app
     nmea.cpp
     gps.cpp
     gps_link.cpp
+    ubx.cpp
     gps_uart.cpp
     image_header.cpp)
 target_include_directories(rsu_app PRIVATE ${CMAKE_CURRENT_LIST_DIR})

@@ -22,6 +22,7 @@ add_executable(host_tests
     ${ROOT}/app/nmea.cpp
     ${ROOT}/app/gps.cpp
     ${ROOT}/app/gps_link.cpp
+    ${ROOT}/app/ubx.cpp
     ${SHARED_DIR}/src/boot_engine.cpp)
 target_include_directories(host_tests PRIVATE
     ${ROOT}/common/include ${SHARED_DIR}/include ${ROOT}/app ${ROOT}/bootloader)

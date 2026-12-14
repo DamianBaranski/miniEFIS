@@ -22,6 +22,7 @@
 #include "gps_uart.h"
 #include "miniefis/image.h"
 #include "nmea.h"
+#include "ubx.h"
 #include "pressure.h"
 #include "miniefis/protocol.h"
 #include "sysclk.h"
@@ -120,6 +121,7 @@ struct GpsNode {
     gps_uart::Uart uart;
     gps::Link link{uart, board::GPS_SETUP_UBLOX, board::GPS_RATE_HZ};
     nmea::Assembler assembler;
+    ubx::Assembler ubx_frames;   // NAV-PVT, on the same line
     gps::Receiver receiver;
     uint8_t sequence = 0;
     bool have_fix = false;       // a fix has been completed, ever
@@ -141,16 +143,32 @@ struct GpsNode {
         next_second = now;
     }
 
+    // A NAV-PVT, if this byte completed one; any valid UBX frame shows the
+    // receiver is there.
+    bool ubx_fix(uint8_t byte, uint32_t now)
+    {
+        if(!ubx_frames.feed(byte))
+            return false;
+        link.on_sentence(now);
+        ubx::NavPvt pvt;
+        return ubx_frames.cls() == ubx::CLS_NAV && ubx_frames.id() == ubx::ID_NAV_PVT &&
+               ubx::parse_nav_pvt(ubx_frames.payload(), ubx_frames.length(), pvt) &&
+               receiver.on_nav_pvt(pvt);
+    }
+
     void poll(uint32_t now)
     {
         uint8_t byte;
         while(uart.read(byte))
         {
-            if(!assembler.feed(byte))
-                continue;
-            link.on_sentence(now);
-            if(!receiver.on_sentence(assembler.sentence(), assembler.length()))
-                continue;
+            if(!ubx_fix(byte, now))
+            {
+                if(!assembler.feed(byte))
+                    continue;
+                link.on_sentence(now);
+                if(!receiver.on_sentence(assembler.sentence(), assembler.length()))
+                    continue;
+            }
 
             have_fix = true;
             fix_ms = now;
