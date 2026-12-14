@@ -1,2 +1,5 @@
 # Backups of the per-project repositories before the merge into this one
 .legacy-git/
+
+# Host test builds, as README.md runs them
+build-host/
