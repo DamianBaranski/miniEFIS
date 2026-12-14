@@ -1001,6 +1001,10 @@ static void show_airspeed(void)
                       "IAS %.0f %s, TAS %.0f %s\nPitot %.1f Pa, zero %.1f Pa",
                       air.indicated_ms * scale, unit, air.true_ms * scale, unit,
                       raw, airspeed_zero());
+    else if(airspeed_sensor_fault())
+        n += snprintf(text + n, sizeof(text) - n,
+                      "RSU reports a sensor fault -\ncheck the pressure sensor, its "
+                      "wiring and 5 V\nZero %.1f Pa", airspeed_zero());
     else
         n += snprintf(text + n, sizeof(text) - n,
                       "Nothing from the RSU\nZero %.1f Pa", airspeed_zero());
@@ -1047,6 +1051,9 @@ static void update_zeroing(lv_timer_t *timer)
         return;
     case AIRSPEED_ZERO_NO_DATA:
         stop_zeroing("Not zeroed: nothing from the RSU", FAILED_COLOUR);
+        return;
+    case AIRSPEED_ZERO_SENSOR_FAULT:
+        stop_zeroing("Not zeroed: the RSU's sensor is faulty", FAILED_COLOUR);
         return;
     case AIRSPEED_ZERO_UNSTEADY:
         stop_zeroing("Not zeroed: the reading moved - wind? Cover the pitot",

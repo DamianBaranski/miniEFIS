@@ -29,6 +29,10 @@ float airspeed_for_filter(void);
  * current. For the settings page. */
 bool airspeed_raw_pa(float *pa);
 
+/* The RSU is sending, but marks its pressure as faulty or not
+ * available: the sensor, its wiring or its supply, not the bus. */
+bool airspeed_sensor_fault(void);
+
 /* What the pitot reads with no airflow, Pa: removed from every reading. */
 void airspeed_set_zero(float pa);
 float airspeed_zero(void);
@@ -40,6 +44,7 @@ typedef enum {
     AIRSPEED_ZERO_MEASURING,
     AIRSPEED_ZERO_DONE,
     AIRSPEED_ZERO_NO_DATA,          /* nothing from the RSU */
+    AIRSPEED_ZERO_SENSOR_FAULT,     /* the RSU says its sensor is faulty */
     AIRSPEED_ZERO_UNSTEADY,         /* the reading moved: wind, someone at the pitot */
     AIRSPEED_ZERO_TOO_LARGE,        /* more than a sensor's offset: moving? */
 } airspeed_zero_state_t;

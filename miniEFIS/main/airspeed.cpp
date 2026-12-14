@@ -25,6 +25,7 @@ static volatile float s_zero_pa = 0.0f;
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static float s_raw_pa = NAN;
 static int64_t s_raw_us = 0;
+static int64_t s_fault_us = -1000000;   /* last reading marked faulty */
 
 static airspeed_zero_state_t s_zero_state = AIRSPEED_ZERO_IDLE;
 static int s_zero_count = 0;
@@ -33,14 +34,19 @@ static float s_zero_min = 0.0f;
 static float s_zero_max = 0.0f;
 static float s_zero_wait_s = 0.0f;
 
-/* From the IMU task: one raw reading towards the zero. */
-static void zero_add(const float *raw, float dt_s)
+/* From the IMU task: one raw reading towards the zero; `faulty` a
+ * reading came that the RSU marks as such. */
+static void zero_add(const float *raw, bool faulty, float dt_s)
 {
     portENTER_CRITICAL(&s_lock);
 
     if(s_zero_state == AIRSPEED_ZERO_MEASURING)
     {
-        if(raw == NULL)
+        if(faulty)
+        {
+            s_zero_state = AIRSPEED_ZERO_SENSOR_FAULT;
+        }
+        else if(raw == NULL)
         {
             s_zero_wait_s += dt_s;
 
@@ -79,15 +85,24 @@ void airspeed_update(float dt_s)
     const bool fault = (air.status & 0x01) != 0;
     const bool usable = fresh && !fault && !isnan(air.diff_pa);
 
-    if(usable)
+    const bool faulty = fresh && !usable;
+
+    if(usable || faulty)
     {
         portENTER_CRITICAL(&s_lock);
-        s_raw_pa = air.diff_pa;
-        s_raw_us = now_us;
+        if(usable)
+        {
+            s_raw_pa = air.diff_pa;
+            s_raw_us = now_us;
+        }
+        else
+        {
+            s_fault_us = now_us;
+        }
         portEXIT_CRITICAL(&s_lock);
     }
 
-    zero_add(usable ? &air.diff_pa : NULL, dt_s);
+    zero_add(usable ? &air.diff_pa : NULL, faulty, dt_s);
 
     float static_pa = NAN;
     if(!navigation_barometer(&static_pa, NULL))
@@ -122,6 +137,15 @@ bool airspeed_raw_pa(float *pa)
 
     *pa = raw;
     return true;
+}
+
+bool airspeed_sensor_fault(void)
+{
+    portENTER_CRITICAL(&s_lock);
+    const int64_t at = s_fault_us;
+    portEXIT_CRITICAL(&s_lock);
+
+    return esp_timer_get_time() - at <= 500000;
 }
 
 void airspeed_set_zero(float pa)
