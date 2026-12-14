@@ -558,8 +558,9 @@ the unit is at 192.168.0.124.
 
 | Endpoint | Method | Returns / does |
 | --- | --- | --- |
-| `/` | GET | The web page: charts, compass, CAN bus, route, log, update, device |
+| `/` | GET | The web page: an annunciator strip (AHRS, ALT, HDG, AIRSPEED, GPS, ENGINE, CAN BUS, WI-FI), then tabs - Status (readouts in the display's units, what needs attention and how to fix it, the units on the bus, the display's picture), Route, Charts, Updates (the display and the RSU), Diagnostics (CAN bus, log, crash) and Device (Wi-Fi, restart). Each tab polls only what it shows |
 | `/status` | GET | JSON: firmware `version`, `built` date and time, running `partition`, `uptime_s`, free `heap_internal` and `heap_psram` in bytes, `network` (SSID and address, or the access point), `rssi` in dBm, `reset`: the last reset reason and crash, and `fb_guard_hits`: writes found beside the framebuffers (should stay 0) |
+| `/now` | GET | JSON, small: what the instrument shows now - `units` (aviation or metric), `qnh_hpa`, `attitude` (fused, gyro, cal, none), `roll`, `pitch`, `hdg`, `alt_m`, `vs_ms`, `ias_ms`, `tas_ms`, `air_fault`, `gps_fix`, `sats`, `gs_ms`, `trk`, `rpm`; null for what is not known. The page's Status tab and annunciators read it |
 | `/log?from=N` | GET | Text: the log from ring position N on, up to 4 KB per request. The `X-Log-Next` header is the position to ask for next. `from=0` starts with the oldest line kept, and `from=end` returns only the current position |
 | `/stream?from=N` | GET | Text, paged like `/log`: the `$DIAG`/`$COMP` sentences, written only while the Compass screen or the Compass page of settings is showing. Used by `tools/sensor_plot.py --url` |
 | `/telemetry?from=N` | GET | Text, paged like `/log`: the `$TEL` (20 Hz) and `$SYS` (1 Hz) CSV sentences, each kind after its `$TELH`/`$SYSH` header of column names. Always written; the page's charts read it |

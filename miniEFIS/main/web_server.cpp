@@ -1,5 +1,7 @@
 #include "web_server.h"
 #include "node_update.h"
+#include "airspeed.h"
+#include "navigation.h"
 #include "app_settings.h"
 #include "can_bus.h"
 #include "crash_report.h"
@@ -251,46 +253,173 @@ static void restart_soon(uint64_t delay_us)
 /* ---- web page ------------------------------------------------------------- */
 
 static const char PAGE[] = R"html(<!DOCTYPE html>
-<html><head><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>MiniEFIS</title>
+<link rel="icon" href="data:,">
 <style>
-body{font:14px system-ui,sans-serif;margin:0;background:#10161c;color:#dde}
-header{padding:10px 16px;background:#1a2028;display:flex;gap:16px;flex-wrap:wrap}
-header b{color:#ffd400}
-section{padding:8px 16px}
-h2{font-size:14px;color:#ffd400;margin:12px 0 6px}
-#log{background:#000;color:#cfd;font:12px monospace;height:40vh;overflow:auto;
-white-space:pre-wrap;padding:8px;margin:0}
-#charts{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:10px}
-.chart{background:#000;border:1px solid #2a3440;padding:4px 6px}
-.chart .t{color:#aab;font-size:12px;display:flex;justify-content:space-between}
+:root{--black:#000;--surface:#12181f;--raised:#1b232c;--control:#2a3440;--line:#25303b;
+--text:#e6edf3;--caption:#b0c4d8;--dim:#7d8a97;--green:#30d040;--amber:#ffd400;--red:#ff4040;--blue:#1987d1}
+*{box-sizing:border-box}
+html{background:var(--black)}
+body{margin:0;color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+max-width:1180px;margin:0 auto;padding:0 16px 48px}
+a{color:#6cb8f0}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+button,input,select{font:inherit;color:var(--text)}
+button{background:var(--control);border:1px solid #3a4756;border-radius:8px;padding:8px 16px;cursor:pointer}
+button:hover{background:#34414f}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--blue);border-color:var(--blue)}
+button.primary:hover{background:#2596e2}
+button.danger{border-color:#6a2a2a}
+input[type=text],input[type=password],select{background:var(--raised);border:1px solid #3a4756;border-radius:8px;padding:8px 10px}
+input[type=file]{max-width:100%}
+.num{font-variant-numeric:tabular-nums}
+.ok{color:var(--green)}.bad{color:#ffa040}.W{color:var(--amber)}.E{color:var(--red)}
+.hint{color:var(--dim);font-size:14px;max-width:70ch}
+h2{font-size:18px;font-weight:600;margin:28px 0 10px}
+h3{font-size:15px;font-weight:600;margin:0 0 8px;color:var(--caption)}
+
+/* header */
+header{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;padding:18px 0 12px}
+header h1{font-size:22px;font-weight:700;margin:0;letter-spacing:.01em}
+header .meta{color:var(--dim);font-size:14px}
+#offline{display:none;background:#3a1414;border:1px solid var(--red);color:#ffd0d0;border-radius:8px;padding:8px 12px;margin-bottom:12px}
+body.offline #offline{display:block}
+
+/* the annunciator panel: lit like the cockpit's */
+#lamps{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;padding:8px;background:#0a0d10;
+border:1px solid var(--line);border-radius:10px}
+.lamp{display:flex;align-items:center;justify-content:center;text-align:center;min-height:44px;padding:4px 6px;border-radius:5px;
+font-size:12.5px;font-weight:700;letter-spacing:.06em;line-height:1.15;background:#151b21;color:#46515d;border:1px solid #1e262e}
+.lamp.ok{background:#0d2412;color:var(--green);border-color:#1c5a27}
+.lamp.caution{background:var(--amber);color:#000;border-color:var(--amber)}
+.lamp.warning{background:var(--red);color:#fff;border-color:var(--red)}
+
+/* tabs */
+@media (max-width:760px){#lamps{grid-template-columns:repeat(4,1fr)}.lamp{font-size:11.5px;letter-spacing:.03em}}
+nav{display:flex;gap:4px;margin:14px 0 4px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+nav a{padding:10px 14px;color:var(--caption);text-decoration:none;white-space:nowrap;border-bottom:3px solid transparent;margin-bottom:-1px}
+nav a:hover{color:var(--text)}
+nav a[aria-current=page]{color:var(--text);border-bottom-color:var(--blue)}
+@media (max-width:520px){nav{flex-wrap:wrap;overflow:visible}nav a{padding:9px 10px;font-size:14px}body{padding:0 10px 40px}
+.mirror .face{max-width:220px}}
+section[data-tab]{display:none}
+section[data-tab].shown{display:block}
+
+/* status */
+.status-grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:28px;align-items:start;margin-top:18px}
+@media (max-width:760px){.status-grid{grid-template-columns:1fr}}
+#readouts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:18px 20px}
+.readout .k{color:var(--caption);font-size:13px}
+.readout .v{font-size:28px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.2}
+.readout .s{color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums}
+.readout.off .v{color:#46515d}
+#attention{list-style:none;padding:0;margin:0}
+#attention li{padding:9px 12px;border-left:3px solid var(--amber);background:var(--surface);margin-bottom:6px;border-radius:0 6px 6px 0}
+#attention li.warning{border-left-color:var(--red)}
+#attention li.fine{border-left-color:var(--green)}
+.mirror{text-align:center}
+.mirror .face{width:100%;max-width:300px;aspect-ratio:1;border-radius:50%;background:#0a0d10;border:1px solid var(--line);
+display:flex;align-items:center;justify-content:center;overflow:hidden;margin:0 auto 10px;color:var(--dim);font-size:14px}
+.mirror img{width:100%;height:100%;display:block}
+.mirror label{color:var(--caption);font-size:14px;margin-left:10px}
+table{border-collapse:collapse;width:100%}
+td,th{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--caption);font-weight:500;font-size:13px}
+.tablewrap{overflow-x:auto}
+
+/* route */
+#drop{border:2px dashed #3a4756;border-radius:10px;padding:22px;text-align:center;color:var(--caption);cursor:pointer}
+#drop.over{border-color:var(--blue);background:#0f1d29}
+#routetable td,#routetable th{font-variant-numeric:tabular-nums}
+#routetable tr.to td{color:#ff60d8}
+#routetable button{padding:3px 10px;font-size:13px}
+
+/* updates */
+.updates{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:18px}
+@media (max-width:760px){.updates{grid-template-columns:1fr}}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px}
+.panel h2{margin-top:0}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}
+progress{width:100%;height:8px;appearance:none;-webkit-appearance:none;border:0;border-radius:4px;background:var(--control);margin-top:4px}
+progress::-webkit-progress-bar{background:var(--control);border-radius:4px}
+progress::-webkit-progress-value{background:var(--blue);border-radius:4px}
+progress::-moz-progress-bar{background:var(--blue);border-radius:4px}
+progress[hidden]{display:none}
+input[type=file]::file-selector-button{background:var(--control);color:var(--text);border:1px solid #3a4756;border-radius:8px;
+padding:7px 14px;margin-right:12px;cursor:pointer;font:inherit}
+.result{min-height:1.4em;margin-top:8px}
+
+/* charts */
+#chartgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px}
+.chart{background:#05080a;border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+.chart .t{color:var(--caption);font-size:12px;display:flex;justify-content:space-between;gap:8px}
 .chart canvas{width:100%;height:150px;display:block}
-.lg span{margin-left:10px;font:12px monospace}
+.lg span{margin-left:10px;font:12px ui-monospace,monospace}
 #compass{display:flex;gap:10px;flex-wrap:wrap}
-#compass .chart{flex:1 1 380px;max-width:520px}
+#compass .chart{flex:1 1 300px;max-width:420px}
 #compass canvas{height:auto;aspect-ratio:1}
-.cs{font:12px monospace;color:#aab;margin-top:4px;min-height:3.5em;white-space:pre-wrap}
-.ok{color:#4f4}.bad{color:#fa4}
-#can,#route{border-collapse:collapse;font:12px monospace}
-#can td,#can th,#route td,#route th{padding:2px 8px;border-bottom:1px solid #223;text-align:left;vertical-align:top}
-#can th,#route th{color:#aab;font-weight:normal}
-#can tr.stale td{color:#667}
-#route tr.to td{color:#ff30d0}
-#route button{padding:1px 8px;font-size:12px}
-.W{color:#ffd400}.E{color:#ff5050}
-button,input{font:inherit;padding:5px 10px}
-progress{width:240px}
+.cs{font:12px ui-monospace,monospace;color:var(--caption);margin-top:4px;min-height:3.5em;white-space:pre-wrap}
+
+/* diagnostics */
+#log{background:#05080a;color:#cfe;font:12px ui-monospace,monospace;height:46vh;overflow:auto;white-space:pre-wrap;
+padding:10px;margin:0;border:1px solid var(--line);border-radius:6px}
+#can{font:12.5px ui-monospace,monospace}
+#can tr.stale td{color:#56616d}
+dl.facts{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin:0}
+dl.facts dt{color:var(--caption)}
+dl.facts dd{margin:0;font-variant-numeric:tabular-nums}
 </style></head><body>
-<header><b>MiniEFIS</b><span id="info">...</span></header>
-<section>
-<h2>Charts <select id="window"><option value="30">30 s</option>
-<option value="60" selected>1 min</option><option value="300">5 min</option></select>
-<button id="pause" onclick="paused=!paused;this.textContent=paused?'resume':'pause'">pause</button>
-<span id="telstate" style="font-weight:normal;color:#889"></span></h2>
-<div id="charts"></div>
+<header><h1>MiniEFIS</h1><span class="meta" id="meta">connecting...</span></header>
+<div id="offline" role="status">The display is not answering. It may be restarting; this page reconnects by itself.</div>
+
+<div id="lamps" aria-label="Annunciators">
+<div class="lamp" id="L-ahrs">AHRS</div><div class="lamp" id="L-alt">ALT</div><div class="lamp" id="L-hdg">HDG</div>
+<div class="lamp" id="L-air">AIRSPEED</div><div class="lamp" id="L-gps">GPS</div><div class="lamp" id="L-eng">ENGINE</div>
+<div class="lamp" id="L-can">CAN BUS</div><div class="lamp" id="L-wifi">WI-FI</div>
+</div>
+
+<nav>
+<a href="#status">Status</a><a href="#route">Route</a><a href="#charts">Charts</a>
+<a href="#updates">Updates</a><a href="#diagnostics">Diagnostics</a><a href="#device">Device</a>
+</nav>
+
+<section data-tab="status">
+<div class="status-grid">
+<div>
+<div id="readouts"></div>
+<h2>Needs attention</h2>
+<ul id="attention"><li class="fine">Waiting for the display...</li></ul>
+<h2>Units on the bus</h2>
+<div class="tablewrap"><table id="units"></table></div>
+</div>
+<div class="mirror">
+<div class="face" id="face">The display's picture</div>
+<button id="snap" onclick="snapshot()">Show the display</button>
+<label><input type="checkbox" id="live"> keep updating</label>
+</div>
+</div>
 </section>
-<section>
+
+<section data-tab="route">
+<h2>Load a route</h2>
+<div id="drop" tabindex="0" role="button">Drop a GPX file here, or click to choose one.
+<br><span class="hint">The first route in the file is used, else its waypoints, else its track. Loading goes direct to the first waypoint.</span></div>
+<input type="file" id="gpx" accept=".gpx" hidden>
+<p class="result" id="gpxresult"></p>
+<h2>Route <span class="hint" id="routestate"></span></h2>
+<div class="tablewrap"><table id="routetable"></table></div>
+<p><button class="danger" id="clearroute" onclick="clearRoute()">Clear route</button></p>
+</section>
+
+<section data-tab="charts">
+<div class="row">Show the last
+<select id="window"><option value="30">30 s</option><option value="60" selected>minute</option><option value="300">5 min</option></select>
+<button id="pause" onclick="paused=!paused;this.textContent=paused?'Resume':'Pause'">Pause</button>
+<span class="hint" id="telstate"></span></div>
 <h2>Compass</h2>
 <div id="compass">
 <div class="chart"><div class="t"><span>Swing: the field in the horizontal plane, uT</span></div>
@@ -298,57 +427,314 @@ progress{width:240px}
 <div class="chart"><div class="t"><span>Levelled field, live, uT (forward up)</span></div>
 <canvas id="level"></canvas><div class="cs" id="levelstate"></div></div>
 </div>
+<h2>Sensors and filter</h2>
+<div id="chartgrid"></div>
 </section>
-<section>
-<h2>CAN bus <span id="canstate" style="font-weight:normal;color:#889">...</span></h2>
-<table id="can"></table>
-<div class="cs" id="cannodes"></div>
+
+<section data-tab="updates">
+<div class="updates">
+<div class="panel">
+<h2>This display</h2>
+<p id="duversion" class="hint">...</p>
+<div class="row"><input type="file" id="dufile" accept=".bin"></div>
+<div class="row"><button class="primary" id="dubtn" onclick="duInstall()" disabled>Install on the display</button></div>
+<progress id="duprogress" max="1" value="0" hidden></progress>
+<p class="result" id="duresult"></p>
+<p class="hint">Use <code>miniEFIS/build/miniefis.bin</code>. The display shows the update, then restarts into it.
+If the new firmware does not come up, the next restart goes back to this one.</p>
+</div>
+<div class="panel">
+<h2>Remote sensor unit</h2>
+<p id="rsuversion" class="hint">...</p>
+<div class="row"><input type="file" id="rsufile" accept=".bin"></div>
+<div class="row"><button class="primary" id="rsubtn" onclick="rsuInstall()" disabled>Install on the RSU</button></div>
+<progress id="rsuprogress" max="100" value="0" hidden></progress>
+<p class="result" id="rsuresult"></p>
+<p class="hint">Use <code>miniEFIS_rsu/build/rsu_app_signed.bin</code>. It goes over the CAN bus and takes a few seconds;
+airspeed and GPS are gone meanwhile. On the ground only: the RSU refuses above about 30 kt.
+If it does not answer, switch it off and on while the page waits.</p>
+</div>
+</div>
 </section>
-<section>
-<h2>Route <span id="routestate" style="font-weight:normal;color:#889">...</span></h2>
-<input type="file" id="gpx" accept=".gpx"> <button onclick="loadGpx()">Load GPX</button>
-<button onclick="clearRoute()">Clear</button> <span id="gpxresult"></span>
-<table id="route"></table>
-</section>
-<section>
-<h2>Log <label style="font-weight:normal;color:#aab">
-<input type="checkbox" id="follow" checked> follow</label>
-<button onclick="logEl.textContent=''">clear</button>
-<a href="/log?from=0" download="log.txt" style="color:#8bf">download</a></h2>
+
+<section data-tab="diagnostics">
+<h2>CAN bus <span class="hint" id="canstate"></span></h2>
+<div class="tablewrap"><table id="can"></table></div>
+<h2>Log</h2>
+<div class="row"><label><input type="checkbox" id="follow" checked> Follow new lines</label>
+<button onclick="logEl.textContent=''">Clear the view</button>
+<a href="/log?from=0" download="miniefis-log.txt">Download the log</a></div>
 <pre id="log"></pre>
+<h2>After a crash</h2>
+<dl class="facts"><dt>Last reset</dt><dd id="resetinfo">...</dd><dt>Memory free</dt><dd id="heapinfo">...</dd></dl>
+<p><a href="/coredump">Download the core dump</a> <span class="hint">- for <code>idf.py coredump-info</code>, with the ELF of the firmware that crashed.</span></p>
+<p class="hint">Live sensor plots on a PC: open Compass in the display's settings, then run
+<code>python3 tools/sensor_plot.py --url http://<span class="host"></span></code>.</p>
 </section>
-<section>
-<h2>Firmware update</h2>
-<input type="file" id="file" accept=".bin">
-<button onclick="upload()">Install</button>
-<progress id="progress" max="1" value="0"></progress> <span id="result"></span>
-<p style="color:#889">build/miniefis.bin. The unit restarts into it;
-if it does not come up, the next restart goes back to this one.</p>
-</section>
-<section>
-<h2>RSU update <span id="rsuunit" style="font-weight:normal;color:#889"></span></h2>
-<input type="file" id="rsufile" accept=".bin">
-<button id="rsubtn" onclick="rsuUpload()">Install</button>
-<progress id="rsuprogress" max="100" value="0"></progress> <span id="rsuresult"></span>
-<p style="color:#889">rsu_app_signed.bin from the RSU's build, sent
-over the CAN bus. On the ground only: the unit refuses above about 30 kt. If it does
-not answer within a few seconds, switch the RSU off and on.</p>
-</section>
-<section>
-<h2>Device</h2>
-<button onclick="restart()">Restart</button>
-<a href="/coredump" style="color:#8bf">core dump of the last crash</a>
-<p style="color:#889">Sensor plots: open Diagnostics or Compass on the unit, then
-<code>python3 tools/sensor_plot.py --url http://<span id="host"></span></code></p>
-<h2>Network to join</h2>
-<form method="post" action="/wifi">
-<input name="ssid" placeholder="network"> <input name="password"
-type="password" placeholder="password"> <button>Save and join</button>
+
+<section data-tab="device">
+<h2>Wi-Fi</h2>
+<p id="wifiinfo">...</p>
+<form id="wifiform" class="row">
+<input type="text" name="ssid" placeholder="Network name" autocomplete="off" required>
+<input type="password" name="password" placeholder="Password">
+<button class="primary">Join this network</button>
 </form>
+<p class="result" id="wifiresult"></p>
+<p class="hint">The display joins it now and remembers it. If it cannot, it opens its own network, MiniEFIS-..., with this page at http://192.168.4.1.</p>
+<h2>Restart</h2>
+<p><button class="danger" onclick="restart()">Restart the display</button></p>
+<p class="hint">The instruments go dark for a few seconds and the gyro is measured again: keep the aircraft still.</p>
 </section>
+
 <script>
-const logEl=document.getElementById('log');
-let from=0;
+const $=id=>document.getElementById(id);
+const esc=t=>String(t).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+function mark(ok,text){return '<span class="'+(ok?'ok':'bad')+'">'+text+'</span>';}
+document.querySelectorAll('.host').forEach(e=>e.textContent=location.host);
+
+/* ---- tabs: one at a time, each with its own address ---- */
+const TABS=['status','route','charts','updates','diagnostics','device'];
+let tab='status';
+function showTab(){
+  const t=location.hash.slice(1);tab=TABS.includes(t)?t:'status';
+  document.querySelectorAll('section[data-tab]').forEach(s=>s.classList.toggle('shown',s.dataset.tab===tab));
+  document.querySelectorAll('nav a').forEach(a=>{
+    if(a.getAttribute('href')==='#'+tab)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
+  wake();
+}
+window.addEventListener('hashchange',showTab);
+
+/* ---- polling: each loop runs while it has a reason to ---- */
+const loops=[];
+function every(fn,ms){
+  const l={fn,ms,timer:null};
+  l.run=async()=>{clearTimeout(l.timer);let wait;
+    try{wait=await fn();online();}catch(e){offline();wait=3000;}
+    l.timer=setTimeout(l.run,wait||(typeof ms==='function'?ms():ms));};
+  loops.push(l);l.run();return l;
+}
+function wake(){loops.forEach(l=>l.wakes&&l.wakes()&&l.run());}
+async function json(url){const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw new Error(r.status);return r.json();}
+let failures=0;
+function online(){failures=0;document.body.classList.remove('offline');}
+function offline(){if(++failures>=2)document.body.classList.add('offline');}
+
+/* ---- units: as the display is set ---- */
+const S={now:null,can:null,status:null,node:null};
+function aviation(){return S.now&&S.now.units==='aviation';}
+function alt(m){return m===null?'---':aviation()?Math.round(m*3.28084)+' ft':Math.round(m)+' m';}
+function vs(ms){return ms===null?'---':aviation()?(ms>=0?'+':'')+Math.round(ms*196.85/10)*10+' ft/min':(ms>=0?'+':'')+ms.toFixed(1)+' m/s';}
+function speed(ms){return ms===null?'---':aviation()?Math.round(ms*1.94384)+' kt':Math.round(ms*3.6)+' km/h';}
+function ago(s){return s<90?s+' s':s<5400?Math.round(s/60)+' min':(s/3600).toFixed(1)+' h';}
+const NODE_NAMES={2:'GPS (RSU)',3:'Airspeed (RSU)',4:'Engine 1 (EIU)',5:'Engine 2 (EIU)'};
+/* What a node's heartbeat state means, in its own terms. */
+const NODE_STATES={2:['starting','running','no fix','receiver silent'],3:['starting','running','degraded','sensor fault'],
+  4:['starting','running','degraded','fault'],5:['starting','running','degraded','fault']};
+const nodeState=(n,s)=>(NODE_STATES[n]||NODE_STATES[4])[s]||'state '+s;
+function node(n){return S.can&&S.can.nodes.find(x=>x.node===n);}
+
+/* ---- annunciators ---- */
+function lamp(id,state,text,why){const e=$('L-'+id);e.className='lamp'+(state?' '+state:'');e.textContent=text;e.title=why||'';}
+function lamps(){
+  const n=S.now,c=S.can,st=S.status;
+  if(n){
+    const A={fused:['ok','AHRS','Attitude and heading: all sensors in use'],gyro:['caution','GYRO ONLY','The accelerometer is not being used: limited accuracy'],
+      cal:['caution','CAL HOLD STILL','Measuring the gyro: keep the unit still'],none:['warning','NO IMU','No attitude: the motion sensor does not answer']}[n.attitude];
+    lamp('ahrs',...A);
+    lamp('alt',n.alt_m===null?'caution':'ok',n.alt_m===null?'NO BARO':'ALT',n.alt_m===null?'No barometer reading':'Barometric altitude');
+    lamp('hdg',n.hdg===null?'caution':'ok',n.hdg===null?'NO HDG':'HDG',n.hdg===null?'No heading: calibrate the compass in the settings':'Magnetic heading');
+    const rsu=node(3);
+    if(n.ias_ms!==null)lamp('air','ok','AIRSPEED','IAS and TAS from the RSU');
+    else if(n.air_fault)lamp('air','warning','AIRSPEED FAULT','The RSU reports its pressure sensor faulty');
+    else if(rsu&&rsu.fresh)lamp('air','caution','NO AIRSPEED','The RSU sends no usable pressure');
+    else lamp('air','','AIRSPEED','No RSU on the bus');
+    if(n.gps_fix===null)lamp('gps',node(2)&&node(2).fresh?'caution':'',node(2)&&node(2).fresh?'GPS SILENT':'GPS','No GPS fixes on the bus');
+    else if(n.gps_fix>=3)lamp('gps','ok','GPS 3D','GPS fix'+(n.sats!==null?', '+n.sats+' satellites':''));
+    else lamp('gps','caution',n.gps_fix===2?'GPS 2D':'NO GPS FIX','The GPS has no 3D fix'+(n.sats!==null?' ('+n.sats+' satellites)':''));
+    const eiu=node(4);
+    if(n.rpm!==null)lamp('eng','ok','ENGINE','Engine 1 data from the EIU');
+    else lamp('eng',eiu&&eiu.fresh?'caution':'','ENGINE',eiu&&eiu.fresh?'The EIU sends no engine data':'No EIU on the bus');
+  }
+  if(c){const b=c.bus.state;
+    lamp('can',b==='running'?(c.bus.frames_per_s?'ok':'caution'):b==='error passive'?'caution':'warning',
+      b==='running'?'CAN BUS':b==='error passive'?'CAN ERRORS':'CAN '+b.toUpperCase(),
+      b==='running'?c.bus.frames_per_s+' frames/s':'Check the wiring, termination and ground');}
+  if(st){const r=st.rssi;lamp('wifi',!r||r>-80?'ok':r>-88?'caution':'warning',!r||r>-80?'WI-FI':'WI-FI WEAK',
+    st.network+(r?', '+r+' dBm':''));}
+}
+
+/* ---- status view ---- */
+function readout(k,v,s,on){return '<div class="readout'+(on?'':' off')+'"><div class="k">'+k+'</div><div class="v">'+v+'</div>'+(s?'<div class="s">'+s+'</div>':'')+'</div>';}
+function drawStatus(){
+  const n=S.now;if(!n)return;
+  const deg=x=>x===null?'---':Math.round(x)+'°';
+  const fix={0:'no fix',2:'2D fix',3:'3D fix',4:'3D, SBAS',5:'RTK'};
+  let h=readout('Bank',n.roll===null?'---':Math.abs(n.roll).toFixed(0)+'° '+(n.roll<0?'left':n.roll>0?'right':''),'',n.roll!==null)+
+    readout('Pitch',n.pitch===null?'---':Math.abs(n.pitch).toFixed(0)+'° '+(n.pitch<0?'down':n.pitch>0?'up':''),'',n.pitch!==null)+
+    readout('Heading',deg(n.hdg),'magnetic',n.hdg!==null)+
+    readout('Altitude',alt(n.alt_m),'QNH '+n.qnh_hpa.toFixed(0)+' hPa',n.alt_m!==null)+
+    readout('Vertical speed',vs(n.vs_ms),'',n.vs_ms!==null)+
+    readout('Airspeed',speed(n.ias_ms),n.tas_ms===null?'':'TAS '+speed(n.tas_ms),n.ias_ms!==null)+
+    readout('GPS',n.gps_fix===null?'---':fix[n.gps_fix]||'fix '+n.gps_fix,
+      n.gps_fix===null?'':(n.sats!==null?n.sats+' satellites':'')+(n.gs_ms!==null&&n.gps_fix>=2?', '+speed(n.gs_ms)+' over the ground':''),n.gps_fix!==null&&n.gps_fix>=2);
+  if(n.rpm!==null)h+=readout('Engine',n.rpm+' rpm','',true);
+  $('readouts').innerHTML=h;
+  drawAttention();drawUnits();
+}
+function drawAttention(){
+  const n=S.now,c=S.can,st=S.status,items=[];
+  const add=(level,text)=>items.push('<li class="'+level+'">'+text+'</li>');
+  if(n){
+    if(n.attitude==='none')add('warning','No attitude: the motion sensor does not answer. Restart the display; if it stays, check the board.');
+    if(n.attitude==='cal')add('caution','Measuring the gyro. Keep the unit still for a few seconds.');
+    if(n.attitude==='gyro')add('caution','Flying on the gyro only: the accelerometer reading is not believed right now.');
+    if(n.hdg===null&&n.attitude!=='none')add('caution','No heading. Calibrate the compass: on the display, Settings, Compass.');
+    if(n.air_fault)add('warning','The RSU reports its airspeed sensor faulty. Check the pressure sensor, its wiring and its 5 V supply.');
+    const rsu=node(3);
+    if(rsu&&rsu.fresh&&rsu.state===0)add('caution','The RSU is in its bootloader. Install its firmware under Updates.');
+    if(n.gps_fix===0)add('caution','The GPS has no fix yet. It needs a clear view of the sky.');
+  }
+  if(c&&c.bus.state!=='running')add('warning','The CAN bus is '+esc(c.bus.state)+'. Check the wiring, the 120 ohm terminations and the ground.');
+  if(c&&c.bus.state==='running'&&!c.nodes.length)add('caution','Nothing is talking on the CAN bus. Check that the RSU is powered and connected.');
+  if(st&&st.rssi&&st.rssi<-80)add('caution','The Wi-Fi signal is weak ('+st.rssi+' dBm): updates may be slow.');
+  $('attention').innerHTML=items.length?items.join(''):'<li class="fine">Everything is working.</li>';
+}
+function drawUnits(){
+  const c=S.can,st=S.status;if(!st)return;
+  let h='<tr><th>Unit</th><th>State</th><th>Firmware</th><th>Running for</th></tr>'+
+    '<tr><td>Display (DU)</td><td class="ok">running</td><td class="num">'+esc(st.version)+'</td><td class="num">'+ago(st.uptime_s)+'</td></tr>';
+  if(c)for(const x of c.nodes){
+    const name=NODE_NAMES[x.node]||'Node '+x.node,state=x.fresh?(x.state===0?'in its bootloader':nodeState(x.node,x.state)):'not heard';
+    h+='<tr><td>'+name+'</td><td class="'+(x.fresh&&x.state===1?'ok':'bad')+'">'+state+'</td><td class="num">'+esc(x.fw)+
+      '</td><td class="num">'+(x.fresh?ago(x.uptime_s):'')+'</td></tr>';}
+  $('units').innerHTML=h;
+}
+let snapping=false;
+function snapshot(){
+  if(snapping)return;snapping=true;$('snap').disabled=true;$('snap').textContent='Loading...';
+  const img=new Image();
+  img.onload=()=>{const f=$('face');f.textContent='';f.appendChild(img);done();};
+  img.onerror=()=>{$('face').textContent='No picture: the display did not answer.';done();};
+  img.alt='What the display shows now';
+  img.src='/screenshot.bmp?t='+Date.now();
+  function done(){snapping=false;$('snap').disabled=false;$('snap').textContent='Show the display';
+    if($('live').checked&&tab==='status')setTimeout(snapshot,3000);}
+}
+$('live').onchange=()=>{if($('live').checked)snapshot();};
+
+every(async()=>{S.now=await json('/now');lamps();if(tab==='status')drawStatus();},()=>tab==='status'?1000:2500).wakes=()=>tab==='status';
+every(async()=>{S.can=await json('/can');lamps();if(tab==='diagnostics')drawCan(S.can);if(tab==='status'){drawUnits();drawAttention();}},
+  ()=>tab==='diagnostics'?1000:2500).wakes=()=>tab==='diagnostics';
+let lastUptime=0;
+every(async()=>{
+  const s=await json('/status');
+  if(s.uptime_s<lastUptime){from=0;partial='';line('--- restarted ---\n');}
+  lastUptime=s.uptime_s;S.status=s;
+  $('meta').textContent=s.version+', running for '+ago(s.uptime_s);
+  $('duversion').textContent='Running '+s.version+', built '+s.built+', from slot '+s.partition+'.';
+  $('wifiinfo').textContent=s.network.startsWith('access point')?'No network joined: the display has opened its own, '+s.network.replace('access point ','')+'.':
+    'Connected to '+s.network.replace(/ (\d+\.\d+\.\d+\.\d+)$/,' as $1')+(s.rssi?', signal '+s.rssi+' dBm ('+(s.rssi>-67?'good':s.rssi>-80?'fair':'weak')+').':'.');
+  $('resetinfo').textContent=s.reset.replace(/\n/g,', ');
+  $('heapinfo').textContent=Math.round(s.heap_internal/1024)+' KB internal, '+Math.round(s.heap_psram/1024)+' KB PSRAM';
+  lamps();if(tab==='status')drawUnits();
+},5000);
+
+/* ---- route ---- */
+const NM=1852;
+function drawRoute(r){
+  const g=r.guidance,f=(v,d)=>v===null?'-':v.toFixed(d);
+  $('routestate').textContent=!r.count?'':(r.fix?'GPS fix':'no GPS fix')+(r.active>=0?', '+(r.direct?'direct ':'')+'to '+r.wpts[r.active].name:'')+
+    (g?', '+f(g.dist_m/NM,1)+' NM at '+f(g.brg_deg,0)+'°, off track '+f(Math.abs(g.xte_m)/NM,2)+' NM '+(g.xte_m>0?'right':'left')+
+      (g.vdev_m!==null?', '+f(Math.abs(g.vdev_m),0)+' m '+(g.vdev_m>0?'above':'below')+' the path':''):'');
+  let h=r.count?'<tr><th>#</th><th>Waypoint</th><th>Latitude</th><th>Longitude</th><th>Elevation</th><th>Leg</th><th>NM</th><th></th></tr>':
+    '<tr><td class="hint">No route loaded.</td></tr>';
+  r.wpts.forEach((w,i)=>{
+    h+='<tr'+(i===r.active?' class="to"':'')+'><td>'+(i+1)+'</td><td>'+esc(w.name)+'</td><td>'+w.lat.toFixed(5)+'</td><td>'+w.lon.toFixed(5)+
+      '</td><td>'+(w.ele_m===null?'-':alt(w.ele_m))+'</td><td>'+f(w.leg_deg,0)+'</td><td>'+(w.leg_m===null?'-':(w.leg_m/NM).toFixed(1))+
+      '</td><td><button onclick="direct('+i+')">Fly direct</button></td></tr>';});
+  $('routetable').innerHTML=h;$('clearroute').hidden=!r.count;
+}
+const routeLoop=every(async()=>{if(tab!=='route')return 10000;drawRoute(await json('/route'));},2000);
+routeLoop.wakes=()=>tab==='route';
+async function loadGpx(file){
+  const out=$('gpxresult');
+  if(!file)return;
+  if(!/\.gpx$/i.test(file.name)){out.innerHTML=mark(false,esc(file.name)+' is not a GPX file.');return;}
+  out.textContent='Loading '+file.name+'...';
+  try{const r=await fetch('/route',{method:'POST',body:file});out.innerHTML=mark(r.ok,esc(await r.text()));}
+  catch(e){out.innerHTML=mark(false,'The display did not answer. Try again.');}
+  routeLoop.run();
+}
+async function clearRoute(){if(!confirm('Clear the route from the display?'))return;await fetch('/route',{method:'DELETE'});routeLoop.run();}
+async function direct(i){await fetch('/route/direct?wpt='+i,{method:'POST'});routeLoop.run();}
+const drop=$('drop');
+drop.onclick=()=>$('gpx').click();
+drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('gpx').click();}};
+$('gpx').onchange=()=>loadGpx($('gpx').files[0]);
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('over');};
+drop.ondragleave=()=>drop.classList.remove('over');
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');loadGpx(e.dataTransfer.files[0]);};
+
+/* ---- updates ---- */
+async function head(file,n){return new Uint8Array(await file.slice(0,n).arrayBuffer());}
+$('dufile').onchange=async()=>{
+  const f=$('dufile').files[0],out=$('duresult');$('dubtn').disabled=true;out.textContent='';if(!f)return;
+  const b=await head(f,1);
+  if(b[0]!==0xE9){out.innerHTML=mark(false,esc(f.name)+' is not firmware for the display. Choose miniefis.bin.');return;}
+  out.textContent=f.name+', '+Math.round(f.size/1024)+' KB: ready to install.';$('dubtn').disabled=false;
+};
+function duInstall(){
+  const f=$('dufile').files[0];if(!f)return;
+  if(!confirm('Install '+f.name+' on the display? The instruments go dark until it has restarted.'))return;
+  const x=new XMLHttpRequest(),out=$('duresult');$('dubtn').disabled=true;
+  $('duprogress').hidden=false;
+  x.upload.onprogress=e=>$('duprogress').value=e.loaded/e.total;
+  x.onload=()=>{out.innerHTML=mark(x.status===200,esc(x.responseText));};
+  x.onerror=()=>{out.innerHTML=mark(false,'The upload was cut off. Check the Wi-Fi and try again.');$('dubtn').disabled=false;};
+  out.textContent='Sending...';x.open('POST','/update');x.send(f);
+}
+$('rsufile').onchange=async()=>{
+  const f=$('rsufile').files[0],out=$('rsuresult');$('rsubtn').disabled=true;out.textContent='';if(!f)return;
+  const b=await head(f,0x124),dv=new DataView(b.buffer);
+  if(b.length<0x124||dv.getUint32(0x100,true)!==0x5346454D){out.innerHTML=mark(false,esc(f.name)+' is not firmware for a CAN unit. Choose rsu_app_signed.bin.');return;}
+  if(b[0x106]!==3){out.innerHTML=mark(false,esc(f.name)+' is for another unit (device type '+b[0x106]+'), not the RSU.');return;}
+  if(dv.getUint32(0x108,true)===0){out.innerHTML=mark(false,esc(f.name)+' is not signed. Choose rsu_app_signed.bin, not rsu_app.bin.');return;}
+  out.textContent=f.name+', version '+b[0x110]+'.'+b[0x111]+'.'+b[0x112]+': ready to install.';$('rsubtn').disabled=false;
+};
+async function rsuInstall(){
+  const f=$('rsufile').files[0],out=$('rsuresult');if(!f)return;
+  if(!confirm('Install '+f.name+' on the RSU? Airspeed and GPS are gone until it is done.'))return;
+  $('rsubtn').disabled=true;out.textContent='Sending...';
+  try{const r=await fetch('/node/update?node=3',{method:'POST',body:f});
+    if(!r.ok){out.innerHTML=mark(false,esc(await r.text()));$('rsubtn').disabled=false;return;}}
+  catch(e){out.innerHTML=mark(false,'The display did not answer. Try again.');$('rsubtn').disabled=false;return;}
+  nodeLoop.run();
+}
+const PHASE={waiting:'Waiting for the RSU',erasing:'Erasing',writing:'Writing',verifying:'Checking',starting:'Starting it',done:'Installed',failed:'Not installed'};
+const nodeLoop=every(async()=>{
+  const a=await json('/node?node=3');S.node=a;
+  $('rsuversion').textContent=a.unit?(a.unit.fresh?(a.unit.state===0?'In its bootloader, version ':'Running firmware ')+a.unit.fw+'.':'Not heard on the bus lately.'):
+    'No RSU on the bus.';
+  $('rsuprogress').value=a.percent;$('rsuprogress').hidden=a.phase==='idle';
+  if(a.phase!=='idle')$('rsuresult').innerHTML=mark(a.phase!=='failed',(PHASE[a.phase]||a.phase)+(a.message?': '+esc(a.message):''));
+  if(!a.busy&&$('rsufile').files[0]&&a.phase!=='waiting')$('rsubtn').disabled=false;
+  return a.busy?500:(tab==='updates'?3000:10000);
+},3000);
+nodeLoop.wakes=()=>tab==='updates';
+
+/* ---- device ---- */
+$('wifiform').onsubmit=async e=>{
+  e.preventDefault();const out=$('wifiresult'),body=new URLSearchParams(new FormData(e.target));
+  if(!confirm('Join '+body.get('ssid')+'? If the display moves to that network, this page loses it: find the new address on the display, Settings, Wi-Fi.'))return;
+  try{const r=await fetch('/wifi',{method:'POST',body});out.innerHTML=mark(r.ok,esc((await r.text()).replace(/<[^>]*>/g,'').replace(/back$/,'')));}
+  catch(e){out.innerHTML=mark(true,'Sent. The display is changing networks.');}
+};
+function restart(){if(confirm('Restart the display now?'))fetch('/restart',{method:'POST'}).then(()=>{document.body.classList.add('offline');});}
+
+/* ---- log ---- */
+const logEl=$('log');
+let from=0,partial='';
 function line(t){
   t=t.replace(/\x1b\[[0-9;]*m/g,'');
   const s=document.createElement('span');
@@ -356,69 +742,34 @@ function line(t){
   if(/^E \(/.test(t))s.className='E';
   s.textContent=t;logEl.appendChild(s);
 }
-let partial='';
-async function poll(){
-  try{
-    const r=await fetch('/log?from='+from);
-    const next=parseInt(r.headers.get('X-Log-Next'));
-    const text=partial+await r.text();
-    const lines=text.split('\n');partial=lines.pop();
-    for(const l of lines)line(l+'\n');
-    while(logEl.childNodes.length>3000)logEl.removeChild(logEl.firstChild);
-    if(document.getElementById('follow').checked)logEl.scrollTop=logEl.scrollHeight;
-    const more=next-from>=4000;from=next;
-    setTimeout(poll,more?0:1000);
-  }catch(e){setTimeout(poll,3000);}
+every(async()=>{
+  const r=await fetch('/log?from='+from,{cache:'no-store'});
+  const next=parseInt(r.headers.get('X-Log-Next'));
+  const text=partial+await r.text();
+  const lines=text.split('\n');partial=lines.pop();
+  for(const l of lines)line(l+'\n');
+  while(logEl.childNodes.length>3000)logEl.removeChild(logEl.firstChild);
+  if($('follow').checked)logEl.scrollTop=logEl.scrollHeight;
+  const more=next-from>=4000;from=next;
+  return more?50:(tab==='diagnostics'?1000:3000);
+},1000);
+
+/* ---- CAN bus, for diagnostics ---- */
+function drawCan(c){
+  const b=c.bus;
+  $('canstate').innerHTML=mark(b.state==='running',b.state)+', '+(b.bitrate/1000)+' kbit/s, '+b.frames_per_s+' frames/s, '+
+    b.frames+' in all; unknown '+b.unknown+', bad length '+b.bad_length+', '+mark(!b.bus_errors,'errors '+b.bus_errors)+
+    ', lost '+b.rx_lost+', bus off '+b.bus_off+', error counters TX '+b.tec+' RX '+b.rec;
+  let h='<tr><th>ID</th><th>Message</th><th>From</th><th>Age</th><th>Count</th><th>Values</th></tr>';
+  for(const m of c.msgs){
+    const age=m.age_ms===null?'never':m.age_ms<10000?m.age_ms+' ms':(m.age_ms/1000).toFixed(0)+' s';
+    let v=Object.entries(m.v).map(([k,x])=>k+' '+(x===null?'---':x)).join('  ');
+    if(m.name==='GPS_TIME'&&m.count&&(m.v.flags&1))v+='  '+new Date(m.v.utc_s*1000+m.v.ms).toISOString();
+    h+='<tr class="'+(m.fresh?'':'stale')+'"><td>0x'+m.id.toString(16).toUpperCase().padStart(3,'0')+'</td><td>'+m.name+'</td><td>'+m.from+
+      '</td><td>'+(m.count?mark(m.fresh,age):age)+'</td><td>'+m.count+'</td><td>'+(m.count?v:'')+'</td></tr>';
+  }
+  $('can').innerHTML=h;
 }
-async function status(){
-  try{
-    const s=await(await fetch('/status')).json();
-    if(s.uptime_s<lastUptime){from=0;partial='';line('--- restarted ---\n');}
-    lastUptime=s.uptime_s;
-    document.getElementById('info').textContent=
-      s.version+' ('+s.built+'), '+s.partition+', up '+s.uptime_s+' s, '+
-      'heap '+s.heap_internal+'/'+s.heap_psram+' B, '+s.network+
-      (s.rssi?' '+s.rssi+' dBm':'')+' - '+s.reset;
-  }catch(e){document.getElementById('info').textContent='not responding';}
-}
-let lastUptime=0;
-function upload(){
-  const f=document.getElementById('file').files[0];if(!f)return;
-  const x=new XMLHttpRequest(),res=document.getElementById('result');
-  x.upload.onprogress=e=>document.getElementById('progress').value=e.loaded/e.total;
-  x.onload=()=>res.textContent=x.responseText;
-  x.onerror=()=>res.textContent='upload failed';
-  res.textContent='uploading...';
-  x.open('POST','/update');x.send(f);
-}
-let rsuTimer=null;
-function rsuShow(a){
-  const r=document.getElementById('rsuresult');
-  document.getElementById('rsuprogress').value=a.percent;
-  document.getElementById('rsuunit').innerHTML=a.unit?
-    mark(a.unit.fresh&&a.unit.state===1,(a.unit.state===0?'bootloader ':'firmware ')+a.unit.fw+
-      (a.unit.fresh?'':' - not heard')):'not heard on the CAN bus';
-  if(a.phase==='idle'){r.textContent='';return;}
-  r.innerHTML=mark(a.phase!=='failed',a.phase+(a.image?' '+a.image:'')+': '+esc(a.message));
-  document.getElementById('rsubtn').disabled=a.busy;
-}
-async function rsuPoll(){
-  clearTimeout(rsuTimer);
-  try{const a=await(await fetch('/node?node=3')).json();rsuShow(a);rsuTimer=setTimeout(rsuPoll,a.busy?500:3000);}
-  catch(e){rsuTimer=setTimeout(rsuPoll,3000);}
-}
-async function rsuUpload(){
-  const f=document.getElementById('rsufile').files[0],r=document.getElementById('rsuresult');
-  if(!f){r.textContent='choose rsu_app_signed.bin first';return;}
-  if(!confirm('Update the RSU? Airspeed and GPS are lost until it is done.'))return;
-  r.textContent='uploading...';
-  try{const x=await fetch('/node/update?node=3',{method:'POST',body:f});
-    const t=await x.text();if(!x.ok){r.innerHTML=mark(false,esc(t));return;}}
-  catch(e){r.textContent='upload failed';return;}
-  rsuPoll();
-}
-function restart(){if(confirm('Restart?'))fetch('/restart',{method:'POST'});}
-document.getElementById('host').textContent=location.host;
 
 /* ---- charts: the $TEL / $SYS telemetry, drawn on canvases ---- */
 const CHARTS=[
@@ -447,7 +798,7 @@ let tpos=0,tpartial='',paused=false;
 const charts=CHARTS.map(([title,src,series,min,max])=>{
   const d=document.createElement('div');d.className='chart';
   d.innerHTML='<div class="t"><span>'+title+'</span><span class="lg"></span></div><canvas></canvas>';
-  document.getElementById('charts').appendChild(d);
+  document.getElementById('chartgrid').appendChild(d);
   return {src,series,min,max,canvas:d.querySelector('canvas'),legend:d.querySelector('.lg')};
 });
 function telLine(l){
@@ -540,14 +891,13 @@ function drawSwing(c){
     'samples '+pr.samples+', horizontal field '+pr.radius.toFixed(1)+' uT'+
     (c.fit?', hard iron in the plane '+c.fit.cu.toFixed(1)+', '+c.fit.cv.toFixed(1)+' uT (yellow cross)':'');
 }
-async function pollCompass(){
-  try{
-    compassInfo=await(await fetch('/compass')).json();
-    if(!paused)drawSwing(compassInfo);
-    setTimeout(pollCompass,compassInfo.calibrating?700:3000);
-  }catch(e){setTimeout(pollCompass,3000);}
-}
-pollCompass();
+const compassLoop=every(async()=>{
+  if(tab!=='charts')return 5000;
+  compassInfo=await json('/compass');
+  if(!paused)drawSwing(compassInfo);
+  return compassInfo.calibrating?700:3000;
+},3000);
+compassLoop.wakes=()=>tab==='charts';
 function draw(c){
   const cv=c.canvas,dpr=window.devicePixelRatio||1;
   const w=cv.clientWidth*dpr,h=cv.clientHeight*dpr;
@@ -581,9 +931,8 @@ function draw(c){
   }
   c.legend.innerHTML=legend;
 }
-async function pollTel(){
-  try{
-    const r=await fetch('/telemetry?from='+tpos);
+every(async()=>{
+    const r=await fetch('/telemetry?from='+tpos,{cache:'no-store'});
     const next=r.headers.get('X-Log-Next');
     const text=tpartial+await r.text();
     const lines=text.split('\n');tpartial=lines.pop();
@@ -591,76 +940,14 @@ async function pollTel(){
     const more=parseInt(next)-parseInt(tpos)>=4000;
     tpos=next;
     const n=tel.rows.TEL.length;
-    document.getElementById('telstate').textContent=n?'':'waiting for telemetry...';
-    if(!paused){charts.forEach(draw);drawLevel();}
-    setTimeout(pollTel,more?0:300);
-  }catch(e){setTimeout(pollTel,2000);}
-}
-pollTel();
-document.getElementById('window').onchange=()=>charts.forEach(draw);
+    document.getElementById('telstate').textContent=n?'':'Waiting for the first readings...';
+    if(!paused&&tab==='charts'){charts.forEach(draw);drawLevel();}
+    return more?20:(tab==='charts'?300:1500);
+},300);
 
-/* ---- CAN bus: every message received, its age and values ---- */
-function drawCan(c){
-  const b=c.bus;
-  document.getElementById('canstate').innerHTML=
-    mark(b.state==='running',b.state)+', '+(b.bitrate/1000)+' kbit/s, TX GPIO'+b.tx_pin+
-    ' RX GPIO'+b.rx_pin+' - '+b.frames_per_s+' frames/s, '+b.frames+' total, unknown '+
-    b.unknown+', bad length '+b.bad_length+', '+mark(!b.bus_errors,'bus errors '+b.bus_errors)+
-    ', lost '+b.rx_lost+', bus off '+b.bus_off+', error counters TX '+b.tec+' RX '+b.rec;
-  let h='<tr><th>ID</th><th>message</th><th>from</th><th>age</th><th>count</th><th>values</th></tr>';
-  for(const m of c.msgs){
-    const age=m.age_ms===null?'never':m.age_ms<10000?m.age_ms+' ms':(m.age_ms/1000).toFixed(0)+' s';
-    let v=Object.entries(m.v).map(([k,x])=>k+' '+(x===null?'---':x)).join('  ');
-    if(m.name==='GPS_TIME'&&m.count&&(m.v.flags&1))
-      v+='  '+new Date(m.v.utc_s*1000+m.v.ms).toISOString();
-    h+='<tr class="'+(m.fresh?'':'stale')+'"><td>0x'+m.id.toString(16).toUpperCase().padStart(3,'0')+
-      '</td><td>'+m.name+'</td><td>'+m.from+'</td><td>'+(m.count?mark(m.fresh,age):age)+
-      '</td><td>'+m.count+'</td><td>'+(m.count?v:'')+'</td></tr>';
-  }
-  document.getElementById('can').innerHTML=h;
-  const T={2:'GPS',3:'air data',4:'EIU'},S=['booting','running','degraded','fault'];
-  document.getElementById('cannodes').innerHTML=c.nodes.length?'nodes: '+c.nodes.map(n=>
-    mark(n.fresh&&n.state===1,'#'+n.node+' '+(T[n.type]||'type '+n.type)+' '+(S[n.state]||n.state)+
-      ', fw '+n.fw+', up '+n.uptime_s+' s'+(n.fresh?'':' - gone'))).join('   '):'no heartbeats heard';
-}
-async function pollCan(){
-  try{const c=await(await fetch('/can')).json();if(!paused)drawCan(c);}
-  catch(e){document.getElementById('canstate').textContent='not responding';}
-  setTimeout(pollCan,1000);
-}
-const NM=1852,esc=t=>t.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
-function drawRoute(r){
-  const g=r.guidance,f=(v,d)=>v===null?'-':v.toFixed(d);
-  document.getElementById('routestate').textContent=!r.count?'no route':
-    (r.fix?'GPS fix':'no GPS')+(r.active>=0?', '+(r.direct?'direct ':'')+'to '+r.wpts[r.active].name:'')+
-    (g?', '+f(g.dist_m/NM,1)+' NM at '+f(g.brg_deg,0)+', XTE '+f(Math.abs(g.xte_m)/NM,2)+' NM '+
-      (g.xte_m>0?'R':'L')+(g.vdev_m!==null?', '+f(g.vdev_m,0)+' m off the path':''):'');
-  let h=r.count?'<tr><th>#</th><th>name</th><th>lat</th><th>lon</th><th>ele m</th><th>leg</th><th>NM</th><th></th></tr>':'';
-  r.wpts.forEach((w,i)=>{
-    h+='<tr'+(i===r.active?' class="to"':'')+'><td>'+(i+1)+'</td><td>'+esc(w.name)+'</td><td>'+w.lat.toFixed(5)+
-      '</td><td>'+w.lon.toFixed(5)+'</td><td>'+f(w.ele_m,0)+'</td><td>'+f(w.leg_deg,0)+'</td><td>'+
-      (w.leg_m===null?'-':(w.leg_m/NM).toFixed(1))+'</td><td><button onclick="direct('+i+')">direct</button></td></tr>';
-  });
-  document.getElementById('route').innerHTML=h;
-}
-async function pollRoute(){
-  try{drawRoute(await(await fetch('/route')).json());}
-  catch(e){document.getElementById('routestate').textContent='not responding';}
-}
-async function loadGpx(){
-  const file=document.getElementById('gpx').files[0],out=document.getElementById('gpxresult');
-  if(!file){out.textContent='choose a .gpx file first';return;}
-  const r=await fetch('/route',{method:'POST',body:file});
-  out.textContent=await r.text();out.className=r.ok?'ok':'bad';pollRoute();
-}
-async function clearRoute(){
-  if(!confirm('Clear the route?'))return;
-  await fetch('/route',{method:'DELETE'});pollRoute();
-}
-async function direct(i){await fetch('/route/direct?wpt='+i,{method:'POST'});pollRoute();}
-pollRoute();setInterval(pollRoute,2000);
-pollCan();rsuPoll();
-poll();status();setInterval(status,3000);
+document.getElementById('window').onchange=()=>charts.forEach(draw);
+document.getElementById('window').onchange=()=>charts.forEach(draw);
+showTab();
 </script></body></html>
 )html";
 
@@ -697,6 +984,95 @@ static void json_escape(const char *text, char *out, size_t size)
     }
 
     out[used] = '\0';
+}
+
+/* ---- now: what the instrument shows, for the page's status view ---------- */
+
+/* A number, or null when it is not known. */
+static int json_number(char *out, size_t size, float value, int decimals, bool known)
+{
+    if(!known || !isfinite(value))
+        return snprintf(out, size, "null");
+
+    return snprintf(out, size, "%.*f", decimals, value);
+}
+
+static const char *attitude_state(AttitudeStatus status)
+{
+    switch(status)
+    {
+    case AttitudeStatus::Fused:       return "fused";
+    case AttitudeStatus::GyroOnly:    return "gyro";
+    case AttitudeStatus::Calibrating: return "cal";
+    default:                          return "none";
+    }
+}
+
+static esp_err_t handle_now(httpd_req_t *req)
+{
+    const NavigationSample nav = navigation_sample();
+    const AirDataSample air = airspeed_sample();
+    const app_settings_t settings = app_settings();
+    const int64_t now_us = esp_timer_get_time();
+
+    can_data_t *can = (can_data_t *)malloc(sizeof(can_data_t));
+
+    if(can == NULL)
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "out of memory");
+
+    can_bus_get(can);
+
+    const can_gps_t &gps = can->gps;
+    const bool gps_fresh = can_fresh(&gps.velocity_stamp, now_us, CAN_PERIOD_GPS_MS);
+    const bool sats_fresh = can_fresh(&gps.quality_stamp, now_us, CAN_PERIOD_GPS_SLOW_MS);
+    const bool engine_fresh = can_fresh(&can->engine[0].fast_stamp, now_us,
+                                        CAN_PERIOD_ENGINE_FAST_MS);
+    const float rpm = can->engine[0].rpm;
+    const float gs = gps.ground_speed_ms, track = gps.track_deg;
+    const uint8_t fix = gps.fix_type, sats = gps.satellites;
+
+    free(can);
+
+    char v[10][24];
+    const AttitudeSample &a = nav.attitude;
+    const bool attitude = a.status != AttitudeStatus::NoData;
+
+    json_number(v[0], sizeof(v[0]), a.roll_deg, 1, attitude);
+    json_number(v[1], sizeof(v[1]), a.pitch_deg, 1, attitude);
+    json_number(v[2], sizeof(v[2]), a.heading_deg, 0, attitude && a.heading_valid);
+    json_number(v[3], sizeof(v[3]), nav.vertical.altitude_m, 1, nav.vertical.valid);
+    json_number(v[4], sizeof(v[4]), nav.vertical.vertical_speed_ms, 2, nav.vertical.valid);
+    json_number(v[5], sizeof(v[5]), air.indicated_ms, 2, air.valid);
+    json_number(v[6], sizeof(v[6]), air.true_ms, 2, air.valid);
+    json_number(v[7], sizeof(v[7]), gs, 2, gps_fresh);
+    json_number(v[8], sizeof(v[8]), track, 0, gps_fresh);
+    json_number(v[9], sizeof(v[9]), rpm, 0, engine_fresh);
+
+    char sats_text[8];
+    if(sats_fresh && sats != 0xFF)
+        snprintf(sats_text, sizeof(sats_text), "%u", sats);
+    else
+        snprintf(sats_text, sizeof(sats_text), "null");
+
+    char json[640];
+    snprintf(json, sizeof(json),
+             "{\"units\":\"%s\",\"qnh_hpa\":%.1f,"
+             "\"attitude\":\"%s\",\"roll\":%s,\"pitch\":%s,\"hdg\":%s,"
+             "\"alt_m\":%s,\"vs_ms\":%s,"
+             "\"ias_ms\":%s,\"tas_ms\":%s,\"air_fault\":%s,"
+             "\"gps_fix\":%s,\"sats\":%s,\"gs_ms\":%s,\"trk\":%s,"
+             "\"rpm\":%s}",
+             settings.units == UNITS_AVIATION ? "aviation" : "metric",
+             settings.qnh_pa / 100.0f, attitude_state(a.status),
+             v[0], v[1], v[2], v[3], v[4], v[5], v[6],
+             airspeed_sensor_fault() ? "true" : "false",
+             gps_fresh ? (fix == 0 ? "0" : fix == 2 ? "2" : fix == 3 ? "3" :
+                          fix == 4 ? "4" : fix == 5 ? "5" : "0") : "null",
+             sats_text, v[7], v[8], v[9]);
+
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, json);
 }
 
 static esp_err_t handle_status(httpd_req_t *req)
@@ -2013,6 +2389,7 @@ static void start_server(void)
     static const httpd_uri_t handlers[] = {
         { "/",         HTTP_GET,  handle_page,     NULL },
         { "/status",   HTTP_GET,  handle_status,   NULL },
+        { "/now",      HTTP_GET,  handle_now,      NULL },
         { "/log",      HTTP_GET,  handle_log,      NULL },
         { "/stream",   HTTP_GET,  handle_stream,   NULL },
         { "/telemetry", HTTP_GET, handle_telemetry, NULL },
